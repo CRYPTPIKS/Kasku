@@ -75,3 +75,16 @@ describe("relativePeriodRange (WIB)", () => {
     expect(relativePeriodRange("last_month", now)).toEqual({ start: new Date("2026-09-30T17:00:00Z"), end: new Date("2026-10-31T17:00:00Z") });
   });
 });
+
+describe("pertanyaan tren", () => {
+  const qctx = {
+    accounts: [],
+    categories: [{ id: "food", name: "Makan & Minum", kind: "expense" as const, keywords: ["makan"] }],
+  };
+  it("tren makan → kategori", () => {
+    expect(detectQuestion("tren makan gimana?", qctx)).toEqual({ kind: "trend", categoryId: "food" });
+  });
+  it("tren pengeluaran → semua", () => {
+    expect(detectQuestion("tren pengeluaran bulan ini", qctx)).toEqual({ kind: "trend", categoryId: null });
+  });
+});

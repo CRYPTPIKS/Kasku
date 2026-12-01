@@ -3,6 +3,8 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { retrainCategoryModel, setSmartCategoryEnabled } from "@/server/services/category-model";
+import { updateNotificationSettings } from "@/server/services/notification-settings";
+import { formValues } from "@/server/action-result";
 import { requireUser } from "@/server/auth/current";
 import { changePassword } from "@/server/auth/change-password";
 import { SESSION_COOKIE } from "@/server/auth/session";
@@ -37,6 +39,22 @@ export async function retrainCategoryModelAction(): Promise<ActionState> {
     const r = await retrainCategoryModel(ctx);
     return { ok: true, message: `Model dilatih ulang dari ${r.examples.toLocaleString("id-ID")} contoh dalam ${r.trainMs} ms.` };
   });
+  revalidatePath("/pengaturan");
+  return res;
+}
+
+export async function updateNotificationSettingsAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const res = await runAction(async () => {
+    await updateNotificationSettings(ctx, {
+      dailySummaryEnabled: fd.get("dailySummaryEnabled") === "on",
+      weeklySummaryEnabled: fd.get("weeklySummaryEnabled") === "on",
+      spikeAlertEnabled: fd.get("spikeAlertEnabled") === "on",
+      spikeThresholdPct: String(fd.get("spikeThresholdPct") ?? ""),
+      spikeMinAmount: String(fd.get("spikeMinAmount") ?? "").replace(/[^\d]/g, ""),
+    });
+    return { ok: true, message: "Pengaturan ringkasan & peringatan disimpan." };
+  }, formValues(fd));
   revalidatePath("/pengaturan");
   return res;
 }

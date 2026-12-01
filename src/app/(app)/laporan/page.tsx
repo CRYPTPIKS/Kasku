@@ -6,6 +6,8 @@ import { resolveReportRange } from "@/server/services/report-range";
 import { monthlyCashFlow, periodTotals, totalsByCategory } from "@/server/services/reports";
 import { listBudgetStatus } from "@/server/services/budgets";
 import { netWorth } from "@/server/services/networth";
+import { categoryTrends } from "@/server/services/trends";
+import { CategoryTrends } from "@/components/reports/category-trends";
 import { ProgressBar } from "@/components/ui/progress";
 import { BarList } from "@/components/ui/bar-list";
 import { Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/card";
@@ -21,7 +23,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const prev = previousMonth(cur.year, cur.month);
   const prevRange = monthRange(prev.year, prev.month);
 
-  const [flow, expenseCats, incomeCats, curTotals, prevTotals, worth, budgets] = await Promise.all([
+  const [flow, expenseCats, incomeCats, curTotals, prevTotals, worth, budgets, trends] = await Promise.all([
     monthlyCashFlow(ctx, range.start, range.end),
     totalsByCategory(ctx, "expense", range.start, range.end),
     totalsByCategory(ctx, "income", range.start, range.end),
@@ -29,6 +31,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     periodTotals(ctx, prevRange.start, prevRange.end),
     netWorth(ctx),
     listBudgetStatus(ctx),
+    categoryTrends(ctx),
   ]);
   const totals = flow.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense }), { income: 0, expense: 0 });
   const max = Math.max(1, ...flow.map((r) => Math.max(r.income, r.expense)));
@@ -240,6 +243,14 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           )}
         </Card>
       </div>
+
+      <Card>
+        <CardHeader
+          title="Tren kategori"
+          subtitle={`6 bulan terakhir. "Biasanya" = rata-rata 3 bulan sebelum bulan ini; merah = naik lebih dari ${trends.settings.pct}% dan minimal ${formatRupiahCompact(trends.settings.minAmount)}.`}
+        />
+        <CategoryTrends report={trends} />
+      </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>

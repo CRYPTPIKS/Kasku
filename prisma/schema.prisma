@@ -35,6 +35,13 @@ model Household {
   timezone             String   @default("Asia/Jakarta")
   // Tebak kategori otomatis dengan model kecil (bisa dimatikan di Pengaturan).
   smartCategoryEnabled Boolean  @default(true)
+  // Ringkasan otomatis ke Telegram: harian 08.00 & mingguan Minggu 19.00 WIB.
+  dailySummaryEnabled  Boolean  @default(true)
+  weeklySummaryEnabled Boolean  @default(true)
+  // Peringatan lonjakan kategori: bulan ini > rata-rata 3 bulan + ambang.
+  spikeAlertEnabled    Boolean  @default(true)
+  spikeThresholdPct    Int      @default(20)
+  spikeMinAmount       Int      @default(100000)
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 

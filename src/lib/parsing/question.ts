@@ -19,6 +19,7 @@ export type Question =
   | { kind: "investments" }
   | { kind: "business"; period: "month" | "last_month" }
   | { kind: "recent" }
+  | { kind: "trend"; categoryId: string | null }
   | { kind: "help" };
 
 export const PERIOD_LABELS: Record<QuestionPeriod, string> = {
@@ -80,6 +81,12 @@ export function detectQuestion(input: string, ctx: { accounts: ParserAccount[]; 
   const asks = raw.includes("?") || QUESTION_WORDS.test(t);
 
   if (/\b(bantuan|help|bisa apa)\b/.test(t) || /\bcara (pakai|catat|pake)\b/.test(t)) return { kind: "help" };
+
+  // "tren makan", "tren pengeluaran gimana?"
+  if (/\b(tren|trend|perkembangan)\b/.test(t)) {
+    const rest = t.replace(FILLER, " ").replace(/\b(tren|trend|perkembangan|kategori|gimana|naik|turun)\b/g, " ").replace(/\s+/g, " ").trim();
+    return { kind: "trend", categoryId: rest ? suggestCategory(rest, "expense", ctx.categories) : null };
+  }
 
   if (/\bpiutang\b/.test(t) || /\b(siapa|yg|yang) (masih )?(pinjam|ngutang|utang|hutang) (ke|sama) (aku|gua|gue|saya)\b/.test(t)) {
     return { kind: "debts", direction: "receivable", counterparty: /\bpiutang\b/.test(t) ? findCounterparty(raw) : null };

@@ -13,6 +13,7 @@ import { businessReport } from "../services/businesses";
 import { findActiveDebtsByCounterparty, nextInstallment } from "../services/debts";
 import { periodTotals, totalsByCategory } from "../services/reports";
 import { listTransactions } from "../services/transactions";
+import { categoryTrends, type CategoryTrend } from "../services/trends";
 import { cmdAnggaran, cmdDebts, cmdInvestasi } from "./finance-handlers";
 import { esc, HELP_TEXT } from "./format";
 import type { BotContext } from "./handlers";
@@ -150,7 +151,52 @@ export async function answerQuestion(ctx: BotContext, q: Exclude<Question, { kin
       return cmdInvestasi(ctx);
     case "recent":
       return cmdTransaksi(ctx);
+    case "trend":
+      return trendAnswer(ctx, q.categoryId);
   }
+}
+
+function changeLabel(t: CategoryTrend) {
+  if (t.change === null) return "";
+  const pct = Math.round(t.change * 100);
+  if (pct === 0) return " (sama)";
+  return pct > 0 ? ` ▲${pct}%` : ` ▼${-pct}%`;
+}
+
+export async function cmdTren(ctx: BotContext) {
+  return trendAnswer(ctx, null);
+}
+
+/** Tren pengeluaran: semua kategori teratas, atau 6 bulan satu kategori. */
+async function trendAnswer(ctx: BotContext, categoryId: string | null) {
+  const svc = ctx.state.svc;
+  const report = await categoryTrends(svc);
+  const note = report.hasBaseline ? "" : "\n\n<i>Riwayat belum 3 bulan penuh, jadi perbandingan dengan \"biasanya\" belum dihitung.</i>";
+  const label = (t: { icon: string | null; name: string }) => `${t.icon ? `${t.icon} ` : ""}${t.name}`;
+  if (categoryId) {
+    const cat = await prisma.category.findFirst({ where: { id: categoryId, householdId: svc.householdId }, select: { parentId: true } });
+    const t = report.items.find((i) => i.categoryId === categoryId || i.categoryId === cat?.parentId);
+    if (!t) return reply(ctx, "Belum ada pengeluaran untuk kategori itu dalam 6 bulan terakhir.");
+    const rows = report.months.map((m, i) => {
+      const [y, mo] = m.split("-").map(Number) as [number, number];
+      const cur = i === report.months.length - 1;
+      return `• ${esc(formatMonth(y, mo))}${cur ? " (berjalan)" : ""}: ${cur ? "<b>" : ""}${esc(formatRupiah(t.series[i]!))}${cur ? "</b>" : ""}`;
+    });
+    const status = t.spike ? "\n🔺 Bulan ini di atas biasanya." : "";
+    return reply(
+      ctx,
+      `<b>Tren ${esc(label(t))}</b>\n${rows.join("\n")}\n\nRata-rata 3 bulan sebelumnya: <b>${esc(formatRupiah(t.average))}</b>${esc(changeLabel(t))}${status}${note}`,
+    );
+  }
+  const items = report.items.filter((i) => i.current > 0 || i.average > 0).slice(0, 8);
+  if (items.length === 0) return reply(ctx, "Belum ada pengeluaran untuk dihitung trennya.");
+  const lines = items.map(
+    (t) => `${t.spike ? "🔺" : "•"} ${esc(label(t))}: <b>${esc(formatRupiah(t.current))}</b>${report.hasBaseline ? `, biasanya ${esc(formatRupiah(t.average))}${esc(changeLabel(t))}` : ""}`,
+  );
+  return reply(
+    ctx,
+    `<b>Tren pengeluaran bulan ini</b>\n<i>Dibanding rata-rata 3 bulan sebelumnya</i>\n\n${lines.join("\n")}\n\nDetail satu kategori: <code>tren makan</code>${note}`,
+  );
 }
 
 /** Tombol pilihan saat pesan tidak dikenali. callback_data: q:<aksi>. */

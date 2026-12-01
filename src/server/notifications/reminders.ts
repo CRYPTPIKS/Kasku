@@ -1,5 +1,6 @@
 /**
- * Pengingat: cicilan/hutang jatuh tempo dan anggaran yang mencapai 80%/100%.
+ * Pengingat: cicilan/hutang jatuh tempo, anggaran yang mencapai 80%/100%,
+ * lonjakan kategori, serta ringkasan harian/mingguan (lihat summaries.ts).
  *
  * 1. generateReminders() membuat baris Notification (unik per dedupeKey, jadi aman
  *    dijalankan berulang kali).
@@ -14,7 +15,9 @@ import { prisma } from "../db";
 import { logger } from "../logger";
 import { claimBudgetAlerts, type BudgetAlert } from "../services/budgets";
 import { upcomingDebtDues } from "../services/debts";
+import { categoryTrends } from "../services/trends";
 import { esc } from "../telegram/format";
+import { dailySummaryText, dueSummaries, spikeAlertText, weeklySummaryText } from "./summaries";
 
 export type NotificationSender = (chatId: bigint, html: string) => Promise<void>;
 
@@ -49,7 +52,10 @@ async function insertNotification(householdId: string, userId: string | null, no
 
 /** Buat notifikasi yang jatuh waktu untuk semua household. Mengembalikan jumlah baris baru (perkiraan). */
 export async function generateReminders(now = new Date()) {
-  const households = await prisma.household.findMany({ select: { id: true } });
+  const households = await prisma.household.findMany({
+    select: { id: true, dailySummaryEnabled: true, weeklySummaryEnabled: true, spikeAlertEnabled: true, spikeThresholdPct: true, spikeMinAmount: true },
+  });
+  const due = dueSummaries(now);
   let created = 0;
   for (const h of households) {
     const ctx = await ownerContext(h.id);
@@ -84,6 +90,32 @@ export async function generateReminders(now = new Date()) {
         body: budgetAlertText(a),
         dedupeKey: `budget:${a.status.budgetId}:${a.monthKey}:${a.threshold}`,
       });
+    }
+    // Lonjakan kategori: sekali per kategori per bulan.
+    if (h.spikeAlertEnabled) {
+      const trends = await categoryTrends(ctx, { now, settings: { pct: h.spikeThresholdPct, minAmount: h.spikeMinAmount } });
+      const month = trends.months[trends.months.length - 1]!;
+      for (const t of trends.items.filter((x) => x.spike)) {
+        await insertNotification(h.id, ctx.userId, now, {
+          kind: "category_spike",
+          title: "Lonjakan pengeluaran",
+          body: spikeAlertText(t),
+          dedupeKey: `spike:${t.categoryId}:${month}`,
+        });
+      }
+    }
+
+    // Ringkasan harian/mingguan (sekali per hari/minggu; kosong = tidak dikirim).
+    const summaries = [
+      { key: h.dailySummaryEnabled ? due.daily : null, kind: "daily_summary", title: "Ringkasan harian", text: dailySummaryText },
+      { key: h.weeklySummaryEnabled ? due.weekly : null, kind: "weekly_summary", title: "Ringkasan mingguan", text: weeklySummaryText },
+    ];
+    for (const s of summaries) {
+      if (!s.key) continue;
+      const exists = await prisma.notification.findUnique({ where: { householdId_dedupeKey: { householdId: h.id, dedupeKey: s.key } }, select: { id: true } });
+      if (exists) continue;
+      const body = await s.text(ctx, now);
+      if (body) await insertNotification(h.id, ctx.userId, now, { kind: s.kind, title: s.title, body, dedupeKey: s.key });
     }
     created += (await prisma.notification.count({ where: { householdId: h.id } })) - before;
   }

@@ -40,6 +40,10 @@ async function main() {
   const reminderQueue = new Queue(REMINDER_QUEUE, { connection });
   const everyMs = Number(process.env.REMINDER_INTERVAL_MINUTES ?? 15) * 60000;
   await reminderQueue.upsertJobScheduler("reminders", { every: everyMs }, { name: "run", opts: { removeOnComplete: 100, removeOnFail: 100 } });
+  // Ringkasan tepat waktu (08.00 harian, Minggu 19.00). Putaran 15 menit di atas
+  // tetap jadi cadangan bila worker mati tepat di jamnya; dedupeKey mencegah dobel.
+  await reminderQueue.upsertJobScheduler("daily-summary", { pattern: "0 8 * * *", tz: "Asia/Jakarta" }, { name: "run", opts: { removeOnComplete: 100, removeOnFail: 100 } });
+  await reminderQueue.upsertJobScheduler("weekly-summary", { pattern: "0 19 * * 0", tz: "Asia/Jakarta" }, { name: "run", opts: { removeOnComplete: 100, removeOnFail: 100 } });
   const reminderWorker = new Worker(
     REMINDER_QUEUE,
     async () => {

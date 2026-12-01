@@ -102,6 +102,7 @@ Atau kirim <b>foto struk</b>.
 • <i>hutang ke Budi berapa?</i>
 • <i>sisa anggaran belanja</i>
 • <i>laba usaha bulan ini</i>
+• <i>tren makan</i> atau /tren — dibanding rata-rata 3 bulan
 • <i>hapus yang tadi</i> — hapus catatan terakhir dari bot
 
 Nominal bisa ditulis 75rb, 1,5jt, 2 juta, atau Rp 25.000.

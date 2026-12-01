@@ -6,7 +6,8 @@ import { isTelegramConfigured } from "@/server/telegram/config";
 import { PasswordForm } from "@/components/settings/password-form";
 import { ActionForm } from "@/components/ui/action-form";
 import { categoryModelStatus } from "@/server/services/category-model";
-import { retrainCategoryModelAction, setSmartCategoryAction } from "./actions";
+import { getNotificationSettings } from "@/server/services/notification-settings";
+import { retrainCategoryModelAction, setSmartCategoryAction, updateNotificationSettingsAction } from "./actions";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: "Pengaturan" };
@@ -14,11 +15,12 @@ export const metadata: Metadata = { title: "Pengaturan" };
 export default async function SettingsPage() {
   const { user, ctx } = await requireUser();
   const telegramReady = isTelegramConfigured();
-  const [household, sessions, telegramIds, smart] = await Promise.all([
+  const [household, sessions, telegramIds, smart, notif] = await Promise.all([
     prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId } }),
     prisma.session.findMany({ where: { userId: user.id, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, take: 10 }),
     prisma.telegramIdentity.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
     categoryModelStatus(ctx),
+    getNotificationSettings(ctx),
   ]);
   const model = smart.model;
   return (
@@ -49,9 +51,9 @@ export default async function SettingsPage() {
       </Card>
       <Card>
         <CardHeader title="Keamanan" />
-        <div className="grid gap-6 p-4 sm:p-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 p-4 sm:p-5 md:grid-cols-2">
           <PasswordForm />
-          <div className="space-y-4 text-sm">
+          <div className="min-w-0 space-y-4 text-sm">
             <div>
               <p className="font-medium">Verifikasi dua langkah</p>
               <p className="mt-1 text-slate-600">
@@ -69,6 +71,50 @@ export default async function SettingsPage() {
               </ul>
             </div>
           </div>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title="Ringkasan & peringatan" subtitle="Dikirim ke Telegram. Tidak ada yang dikirim pukul 21.00–07.00." />
+        <div className="p-4 text-sm sm:p-5">
+          <ActionForm action={updateNotificationSettingsAction} submitLabel="Simpan" submitSize="sm" className="space-y-4">
+            <label className="flex items-start gap-3">
+              <input type="checkbox" name="dailySummaryEnabled" defaultChecked={notif.dailySummaryEnabled} className="mt-1" />
+              <span>
+                <span className="font-medium text-slate-800">Ringkasan harian, 08.00</span>
+                <span className="block text-slate-600">Rekap kemarin: total keluar/masuk, kategori terbesar, laba usaha, sisa anggaran. Tidak dikirim kalau kemarin kosong.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" name="weeklySummaryEnabled" defaultChecked={notif.weeklySummaryEnabled} className="mt-1" />
+              <span>
+                <span className="font-medium text-slate-800">Ringkasan mingguan, Minggu 19.00</span>
+                <span className="block text-slate-600">Minggu ini dibanding minggu lalu, 5 kategori terbesar, lonjakan, laba usaha, sisa anggaran.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" name="spikeAlertEnabled" defaultChecked={notif.spikeAlertEnabled} className="mt-1" />
+              <span>
+                <span className="font-medium text-slate-800">Peringatan lonjakan kategori</span>
+                <span className="block text-slate-600">
+                  Sekali per kategori per bulan, saat pengeluaran bulan ini melewati rata-rata 3 bulan sebelumnya. Kedua syarat di bawah harus terpenuhi.
+                </span>
+              </span>
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="spikeThresholdPct">
+                  Naik minimal (%)
+                </label>
+                <input id="spikeThresholdPct" name="spikeThresholdPct" type="number" min={5} max={500} step={1} className="input" defaultValue={notif.spikeThresholdPct} />
+              </div>
+              <div>
+                <label className="label" htmlFor="spikeMinAmount">
+                  Selisih minimal (Rp)
+                </label>
+                <input id="spikeMinAmount" name="spikeMinAmount" type="number" min={0} step={10000} className="input" defaultValue={notif.spikeMinAmount} />
+              </div>
+            </div>
+          </ActionForm>
         </div>
       </Card>
       <Card>

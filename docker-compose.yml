@@ -41,8 +41,10 @@ services:
 
   app:
     build: .
-    image: kasku-app:latest
-    pull_policy: build
+    # Image jadi dari GitHub (dibangun CI tiap merge ke main). Update cukup
+    # `docker compose pull && docker compose up -d`. Masih bisa build lokal
+    # dengan `docker compose up -d --build`.
+    image: ${KASKU_IMAGE:-ghcr.io/cryptpiks/kasku:latest}
     restart: unless-stopped
     depends_on:
       db:
@@ -67,8 +69,7 @@ services:
   # Worker pembaca struk (OCR) dari antrean BullMQ. Image sama dengan app.
   worker:
     build: .
-    image: kasku-app:latest
-    pull_policy: build
+    image: ${KASKU_IMAGE:-ghcr.io/cryptpiks/kasku:latest}
     restart: unless-stopped
     depends_on:
       app:
@@ -98,8 +99,7 @@ services:
   # Jangan dipakai bersamaan dengan webhook.
   bot:
     build: .
-    image: kasku-app:latest
-    pull_policy: build
+    image: ${KASKU_IMAGE:-ghcr.io/cryptpiks/kasku:latest}
     restart: unless-stopped
     profiles: [polling]
     depends_on:

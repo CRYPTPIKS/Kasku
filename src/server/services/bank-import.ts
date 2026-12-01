@@ -94,7 +94,7 @@ export function guessAccount(st: Statement, accounts: AccountWithBalance[]): str
   return byBank.length === 1 ? byBank[0]!.id : null;
 }
 
-/** Rekening sendiri yang disebut di keterangan (DANA, "BANK CENTRAL ASIA - 6975210158", dst.). */
+/** Rekening sendiri yang disebut di keterangan (DANA, "BANK CENTRAL ASIA - 1234567890", dst.). */
 function ownAccountIn(row: StatementRow, accounts: AccountWithBalance[], selfId: string): string | null {
   const text = normalizeText([row.counterpartHint, row.merchant, row.hint === "topup" ? row.description : null].filter(Boolean).join(" "));
   if (!text) return null;

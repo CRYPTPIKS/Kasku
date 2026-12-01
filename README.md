@@ -6,8 +6,8 @@ foto struk), lalu lihat saldo serta arus kas dalam Rupiah dengan zona waktu
 Asia/Jakarta.
 
 > **Status:** Tahap 1 (fondasi), Tahap 2 (bot Telegram), Tahap 3 (foto
-> struk), dan Tahap 4 (anggaran, hutang/piutang, investasi, pengingat)
-> selesai.
+> struk), Tahap 4 (anggaran, hutang/piutang, investasi, pengingat), dan
+> Tahap 5 (analisa, transaksi berulang, impor mutasi) selesai.
 
 ## Fitur Tahap 1
 
@@ -96,6 +96,24 @@ Asia/Jakarta.
 - Dashboard menampilkan anggaran bulan ini, jatuh tempo 14 hari ke depan, dan
   kekayaan bersih. Laporan menampilkan kekayaan bersih serta anggaran vs
   realisasi, dengan ekspor CSV untuk investasi dan hutang/piutang.
+
+## Fitur Tahap 5: analisa, transaksi berulang, impor mutasi
+
+- **Analisa di bot**: `/analisa` atau `analisa bulan lalu`, `analisa oktober`,
+  `analisa 3 bulan terakhir`. Ringkasan vs periode sebelumnya (hari yang sama
+  untuk periode berjalan), kategori terbesar, lonjakan, transaksi terbesar,
+  pola harian, laba usaha, dan maksimal 2 catatan berbasis aturan. Tanpa AI.
+- **Transaksi berulang** (menu Berulang / `berulang kos 1,5jt tiap tgl 5 pakai bca`):
+  tiap jatuh tempo bot mengirim draf dengan tombol Catat / Ubah nominal /
+  Lewati; tidak pernah dicatat otomatis, draf yang belum dikonfirmasi
+  diingatkan sekali besoknya. Aturan cicilan yang ditautkan ke hutang
+  mengurangi sisa hutang saat dikonfirmasi.
+- **Impor mutasi** (menu Impor mutasi, atau kirim file ke bot): e-statement
+  PDF BCA dan CSV mutasi BRI. Pratinjau dulu; duplikat dilewati, transaksi
+  yang mirip catatan manual tidak dicentang, transfer BCA↔BRI dan top up
+  e-wallet digabung jadi transfer. Kategori pilihanmu diingat untuk impor
+  berikutnya.
+- Rekening milik usaha (mis. BRI usaha) tidak ikut total saldo pribadi.
 
 ## Kebutuhan server
 

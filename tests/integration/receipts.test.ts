@@ -284,7 +284,7 @@ describe("foto struk lewat bot Telegram", () => {
         date: 0,
         chat: { id: OWNER_TG, type: "private", first_name: "Rafa" },
         from: { id: OWNER_TG, is_bot: false, first_name: "Rafa" },
-        document: { file_id: "pdf", file_unique_id: "pdf", mime_type: "application/pdf", file_size: 100 },
+        document: { file_id: "zip", file_unique_id: "zip", mime_type: "application/zip", file_size: 100 },
       },
     } as Update);
     expect(sentTexts().at(-1)).toContain("sebagai foto");

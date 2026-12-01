@@ -61,6 +61,8 @@ model Household {
   businesses            Business[]
   categoryModel         CategoryModel?
   recurringRules        RecurringRule[]
+  importBatches         ImportBatch[]
+  importedLines         ImportedLine[]
 }
 
 // Model penebak kategori hasil latihan (lihat src/lib/ml). Satu per rumah tangga,
@@ -829,4 +831,35 @@ model AuditLog {
 
   @@index([householdId, entityType, entityId])
   @@index([householdId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Impor mutasi bank (PDF BCA, CSV BRI)
+// ---------------------------------------------------------------------------
+
+// Pratinjau impor yang belum disimpan (dihapus setelah disimpan/dibatalkan).
+model ImportBatch {
+  id          String   @id @default(cuid())
+  householdId String
+  createdById String?
+  // { files: [...], rows: [...] } — lihat src/server/services/bank-import.ts
+  data        Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId, createdAt])
+}
+
+// Baris mutasi yang sudah pernah diimpor: mencegah impor ganda file yang sama.
+model ImportedLine {
+  id            String   @id @default(cuid())
+  householdId   String
+  key           String
+  transactionId String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, key])
 }

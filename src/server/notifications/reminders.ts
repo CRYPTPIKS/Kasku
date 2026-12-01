@@ -16,6 +16,7 @@ import { prisma } from "../db";
 import { logger } from "../logger";
 import { claimBudgetAlerts, type BudgetAlert } from "../services/budgets";
 import { upcomingDebtDues } from "../services/debts";
+import { pruneImportBatches } from "../services/bank-import";
 import { debtsWithActiveRecurring, generateRecurringDrafts, recurringKeyboard, staleRecurringDrafts } from "../services/recurring";
 import { categoryTrends } from "../services/trends";
 import { esc } from "../telegram/format";
@@ -185,6 +186,7 @@ export async function deliverPendingNotifications(send: NotificationSender, now 
 }
 
 export async function runReminders(send: NotificationSender | null, now = new Date()) {
+  await pruneImportBatches(now).catch(() => undefined);
   const created = await generateReminders(now);
   const delivery = send ? await deliverPendingNotifications(send, now) : null;
   return { created, delivery };

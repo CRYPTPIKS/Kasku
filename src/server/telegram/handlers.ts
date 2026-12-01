@@ -26,6 +26,7 @@ import { cmdAnggaran, cmdDebts, cmdInvestasi, handleFinanceIntent, handlePending
 import { detectQuestion } from "@/lib/parsing/question";
 import { getCategoryPredictor } from "../services/category-model";
 import { handleMultiCallback, startMulti } from "./multi";
+import { handleStatementDocument, isStatementDocument } from "./statement";
 import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./recurring";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
@@ -354,8 +355,9 @@ async function handlePhoto(ctx: BotContext) {
     fileId = largest.file_id;
     size = largest.file_size ?? 0;
   } else if (msg.document) {
+    if (isStatementDocument(msg.document)) return handleStatementDocument(ctx, msg.document);
     if (!msg.document.mime_type?.startsWith("image/")) {
-      return reply(ctx, "Kirim struk sebagai foto (JPG/PNG), ya.");
+      return reply(ctx, "Kirim struk sebagai foto (JPG/PNG), atau mutasi bank sebagai PDF BCA / CSV BRI.");
     }
     fileId = msg.document.file_id;
     size = msg.document.file_size ?? 0;

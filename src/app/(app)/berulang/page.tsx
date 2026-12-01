@@ -6,6 +6,7 @@ import { canWrite } from "@/server/context";
 import { listAccounts } from "@/server/services/accounts";
 import { listCategories } from "@/server/services/categories";
 import { listDebts } from "@/server/services/debts";
+import { isOwner } from "@/server/access";
 import { listRecurringRules, scheduleOf } from "@/server/services/recurring";
 import { ActionForm } from "@/components/ui/action-form";
 import { Badge, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui/card";
@@ -29,9 +30,10 @@ export default async function RecurringPage() {
     listRecurringRules(ctx),
     listAccounts(ctx),
     listCategories(ctx),
-    listDebts(ctx),
+    isOwner(ctx) ? listDebts(ctx) : Promise.resolve([]),
   ]);
-  const writable = canWrite(ctx);
+  // Atur transaksi berulang khusus pemilik; anggota cuma lihat yang lewat dompet bersama.
+  const writable = canWrite(ctx) && isOwner(ctx);
   const expenseCats = categories.filter((c) => c.kind === "expense");
   const incomeCats = categories.filter((c) => c.kind === "income");
 

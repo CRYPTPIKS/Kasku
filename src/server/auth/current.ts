@@ -1,8 +1,9 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import type { ServiceContext } from "../context";
+import { isOwner } from "../access";
 import { SESSION_COOKIE, validateSessionToken } from "./session";
 
 /** Ambil sesi aktif (di-cache per request). */
@@ -24,6 +25,13 @@ export async function requireUser() {
     source: "web",
   };
   return { user: session.user, ctx };
+}
+
+/** Halaman khusus pemilik (usaha, hutang, investasi, impor): anggota lain dapat 404. */
+export async function requireOwnerUser() {
+  const r = await requireUser();
+  if (!isOwner(r.ctx)) notFound();
+  return r;
 }
 
 /** Untuk route handler API: kembalikan null alih-alih redirect. */

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { formatDate } from "@/lib/dates";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { listAccounts } from "@/server/services/accounts";
 import { batchSummary, getImportBatch, type RowStatus } from "@/server/services/bank-import";
 import { listCategories } from "@/server/services/categories";
@@ -21,7 +21,7 @@ const STATUS: Record<RowStatus, { label: string; tone: "green" | "amber" | "slat
 };
 
 export default async function ImportPreviewPage({ params }: { params: Promise<{ id: string }> }) {
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const { id } = await params;
   const [batch, accounts, categories] = await Promise.all([getImportBatch(ctx, id), listAccounts(ctx), listCategories(ctx)]);
   const { files, rows } = batch.data;

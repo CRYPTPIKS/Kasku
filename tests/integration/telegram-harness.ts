@@ -20,23 +20,30 @@ export function createTestBot(ownerId = 111111) {
   const chat = { id: ownerId, type: "private" as const, first_name: "Rafa" };
   const from = { id: ownerId, is_bot: false, first_name: "Rafa" };
 
-  const send = (text: string) =>
+  type TgUser = { id: number; first_name: string; username?: string };
+  const send = (text: string, as?: TgUser) =>
     processUpdate(bot, {
       update_id: updateId++,
       message: {
         message_id: messageId++,
         date: Math.floor(Date.now() / 1000),
-        chat,
-        from,
+        chat: as ? { id: as.id, type: "private" as const, first_name: as.first_name } : chat,
+        from: as ? { ...as, is_bot: false } : from,
         text,
         ...(text.startsWith("/") ? { entities: [{ type: "bot_command", offset: 0, length: text.split(" ")[0]!.length }] } : {}),
       },
     } as Update);
 
-  const press = (data: string) =>
+  const press = (data: string, as?: TgUser) =>
     processUpdate(bot, {
       update_id: updateId++,
-      callback_query: { id: String(updateId), from, chat_instance: "x", data, message: { message_id: 1, date: 0, chat, text: "…" } },
+      callback_query: {
+        id: String(updateId),
+        from: as ? { ...as, is_bot: false } : from,
+        chat_instance: "x",
+        data,
+        message: { message_id: 1, date: 0, chat: as ? { id: as.id, type: "private" as const, first_name: as.first_name } : chat, text: "…" },
+      },
     } as Update);
 
   const messages = () => calls.filter((c) => c.method === "sendMessage" || c.method === "editMessageText");

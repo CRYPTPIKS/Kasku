@@ -6,12 +6,14 @@ import { getCategoryPredictor } from "../services/category-model";
 import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
+import { categoryVisibleWhere, receiptVisibleWhere } from "../access";
 import { logger } from "../logger";
 import { getStorage } from "../storage";
 import { writeAudit } from "../audit";
 import { listAccounts } from "../services/accounts";
 import { listCategories } from "../services/categories";
 import { createTransaction, getTransaction, type TransactionWithRelations } from "../services/transactions";
+import { walletForExpense } from "../services/family";
 import { getReceiptProvider, type ReceiptExtractionOutput } from "./providers";
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
@@ -69,7 +71,7 @@ export async function ingestReceipt(
 
   const sha256 = createHash("sha256").update(input.data).digest("hex");
   const existing = await prisma.receipt.findFirst({
-    where: { householdId: ctx.householdId, sha256 },
+    where: { householdId: ctx.householdId, sha256, ...receiptVisibleWhere(ctx) },
     orderBy: { createdAt: "asc" },
   });
   if (existing) return { receipt: existing, duplicateOf: existing };
@@ -82,6 +84,7 @@ export async function ingestReceipt(
     const r = await tx.receipt.create({
       data: {
         householdId: ctx.householdId,
+        uploadedById: ctx.userId,
         status: "queued",
         storageKey,
         mimeType,
@@ -99,7 +102,13 @@ export async function ingestReceipt(
   return { receipt, duplicateOf: null };
 }
 
-async function ownerContext(householdId: string, source: ServiceContext["source"]): Promise<ServiceContext> {
+/** Konteks pengirim struk (struk lama tanpa pengirim → pemilik household). */
+async function uploaderContext(receipt: { householdId: string; uploadedById: string | null }, source: ServiceContext["source"]): Promise<ServiceContext> {
+  const householdId = receipt.householdId;
+  if (receipt.uploadedById) {
+    const m = await prisma.householdMember.findFirst({ where: { householdId, userId: receipt.uploadedById } });
+    if (m) return { householdId, userId: m.userId, role: m.role, source };
+  }
   const owner = await prisma.householdMember.findFirst({ where: { householdId, role: "owner" }, orderBy: { createdAt: "asc" } });
   return { householdId, userId: owner?.userId ?? null, role: "owner", source };
 }
@@ -209,14 +218,14 @@ export async function createDraftFromReceipt(
   const receipt = await prisma.receipt.findUnique({ where: { id: receiptId } });
   if (!receipt || (input.ctx && receipt.householdId !== input.ctx.householdId)) throw notFound("Struk");
   if (receipt.transactionId) {
-    const ctx = input.ctx ?? (await ownerContext(receipt.householdId, "system"));
+    const ctx = input.ctx ?? (await uploaderContext(receipt, "system"));
     return getTransaction(ctx, receipt.transactionId);
   }
-  const ctx = input.ctx ?? (await ownerContext(receipt.householdId, receipt.telegramChatId ? "telegram" : "system"));
+  const ctx = input.ctx ?? (await uploaderContext(receipt, receipt.telegramChatId ? "telegram" : "system"));
   const [accounts, categories, rules] = await Promise.all([
     listAccounts(ctx),
     listCategories(ctx, { kind: "expense" }),
-    prisma.categoryMerchantRule.findMany({ where: { householdId: ctx.householdId }, select: { merchantKey: true, categoryId: true } }),
+    prisma.categoryMerchantRule.findMany({ where: { householdId: ctx.householdId, category: categoryVisibleWhere(ctx) }, select: { merchantKey: true, categoryId: true } }),
   ]);
   const hint = [input.merchant ?? "", ...(input.itemNames ?? [])].join(" ");
   let categoryId = hint.trim()
@@ -251,7 +260,8 @@ export async function createDraftFromReceipt(
         merchant: input.merchant ?? null,
         note: extractionNote(input.extraction),
         categoryId,
-        fromAccountId: guessAccount(input.paymentMethod ?? null, input.rawText ?? null, accounts),
+        fromAccountId:
+          guessAccount(input.paymentMethod ?? null, input.rawText ?? null, accounts) ?? (await walletForExpense(ctx, hint, categoryId)),
       },
       { source: receipt.telegramChatId ? "telegram_receipt" : "web", tx },
     );
@@ -273,7 +283,7 @@ export async function createDraftFromReceipt(
 /** Proses ulang struk yang gagal (dashboard). */
 export async function retryReceipt(ctx: ServiceContext, receiptId: string) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
-  const r = await prisma.receipt.findFirst({ where: { id: receiptId, householdId: ctx.householdId } });
+  const r = await prisma.receipt.findFirst({ where: { id: receiptId, householdId: ctx.householdId, ...receiptVisibleWhere(ctx) } });
   if (!r) throw notFound("Struk");
   if (r.transactionId) throw new AppError("Struk ini sudah menjadi transaksi.");
   await prisma.receipt.update({ where: { id: receiptId }, data: { status: "queued", errorMessage: null } });
@@ -282,7 +292,7 @@ export async function retryReceipt(ctx: ServiceContext, receiptId: string) {
 
 export async function listReceipts(ctx: ServiceContext, opts: { take?: number } = {}) {
   return prisma.receipt.findMany({
-    where: { householdId: ctx.householdId },
+    where: { householdId: ctx.householdId, ...receiptVisibleWhere(ctx) },
     orderBy: { createdAt: "desc" },
     take: opts.take ?? 50,
     include: {
@@ -295,7 +305,7 @@ export async function listReceipts(ctx: ServiceContext, opts: { take?: number } 
 export async function receiptStatusCounts(ctx: ServiceContext) {
   const rows = await prisma.receipt.groupBy({
     by: ["status"],
-    where: { householdId: ctx.householdId, status: { in: ["queued", "processing", "failed"] } },
+    where: { householdId: ctx.householdId, status: { in: ["queued", "processing", "failed"] }, ...receiptVisibleWhere(ctx) },
     _count: true,
   });
   const get = (s: string) => rows.find((r) => r.status === s)?._count ?? 0;
@@ -303,7 +313,7 @@ export async function receiptStatusCounts(ctx: ServiceContext) {
 }
 
 export async function getReceiptForViewer(ctx: ServiceContext, receiptId: string) {
-  const r = await prisma.receipt.findFirst({ where: { id: receiptId, householdId: ctx.householdId } });
+  const r = await prisma.receipt.findFirst({ where: { id: receiptId, householdId: ctx.householdId, ...receiptVisibleWhere(ctx) } });
   if (!r) throw notFound("Struk");
   return { receipt: r, data: await getStorage().get(r.storageKey) };
 }
@@ -311,7 +321,7 @@ export async function getReceiptForViewer(ctx: ServiceContext, receiptId: string
 /** Struk yang menjadi sumber sebuah transaksi (untuk halaman detail). */
 export async function getReceiptForTransaction(ctx: ServiceContext, transactionId: string) {
   return prisma.receipt.findFirst({
-    where: { householdId: ctx.householdId, transactionId },
+    where: { householdId: ctx.householdId, transactionId, ...receiptVisibleWhere(ctx) },
     include: { extractions: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
 }

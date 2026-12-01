@@ -19,6 +19,7 @@ import { categoryTrends, type CategoryTrend } from "../services/trends";
 import { cmdAnggaran, cmdDebts, cmdInvestasi } from "./finance-handlers";
 import { esc, HELP_TEXT } from "./format";
 import type { BotContext } from "./handlers";
+import { familyLines } from "./family";
 
 const HTML = { parse_mode: "HTML" as const };
 const reply = (ctx: BotContext, text: string, extra: Record<string, unknown> = {}) => ctx.reply(text, { ...HTML, ...extra });
@@ -31,7 +32,9 @@ export async function cmdSaldo(ctx: BotContext) {
   const personal = accounts.filter((a) => !a.businessId).map(line);
   const business = accounts.filter((a) => a.businessId).map(line);
   const biz = business.length ? `\n\n<b>Rekening usaha</b> <i>(tidak ikut total)</i>\n${business.join("\n")}` : "";
-  return reply(ctx, `<b>Saldo rekening</b>\n${personal.join("\n")}\n\nTotal bersih: <b>${esc(formatRupiah(total.net))}</b>${biz}`);
+  const family = await familyLines(ctx.state.svc);
+  const fam = family.length ? `\n\n${family.join("\n")}` : "";
+  return reply(ctx, `<b>Saldo rekening</b>\n${personal.join("\n")}\n\nTotal bersih: <b>${esc(formatRupiah(total.net))}</b>${biz}${fam}`);
 }
 
 export async function cmdRingkasan(ctx: BotContext) {

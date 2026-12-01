@@ -146,6 +146,27 @@ export async function generateReminders(now = new Date()) {
       const body = await s.text(ctx, now);
       if (body) await insertNotification(h.id, ctx.userId, now, { kind: s.kind, title: s.title, body, dedupeKey: s.key });
     }
+    // Anggota keluarga lain (mis. istri): ringkasan & anggaran miliknya sendiri, dengan konteks miliknya.
+    const others = await prisma.householdMember.findMany({ where: { householdId: h.id, NOT: { userId: ctx.userId! } } });
+    for (const m of others) {
+      const mctx: ServiceContext = { householdId: h.id, userId: m.userId, role: m.role, source: "system" };
+      for (const a of await claimBudgetAlerts(mctx)) {
+        await insertNotification(h.id, m.userId, now, {
+          kind: a.threshold === 100 ? "budget_100" : "budget_80",
+          title: "Anggaran",
+          body: budgetAlertText(a),
+          dedupeKey: `budget:${a.status.budgetId}:${a.monthKey}:${a.threshold}`,
+        });
+      }
+      for (const s of summaries) {
+        if (!s.key) continue;
+        const key = `${s.key}:${m.userId}`;
+        const exists = await prisma.notification.findUnique({ where: { householdId_dedupeKey: { householdId: h.id, dedupeKey: key } }, select: { id: true } });
+        if (exists) continue;
+        const body = await s.text(mctx, now);
+        if (body) await insertNotification(h.id, m.userId, now, { kind: s.kind, title: s.title, body, dedupeKey: key });
+      }
+    }
     created += (await prisma.notification.count({ where: { householdId: h.id } })) - before;
   }
   return created;
@@ -162,7 +183,8 @@ export async function deliverPendingNotifications(send: NotificationSender, now 
   let sent = 0;
   let failed = 0;
   for (const n of pending) {
-    const members = await prisma.householdMember.findMany({ where: { householdId: n.householdId }, select: { userId: true } });
+    // Notifikasi tanpa penerima khusus hanya ke pemilik/admin (bukan ke semua anggota keluarga).
+    const members = await prisma.householdMember.findMany({ where: { householdId: n.householdId, role: { in: ["owner", "admin"] } }, select: { userId: true } });
     const identities = await prisma.telegramIdentity.findMany({
       where: { userId: { in: n.userId ? [n.userId] : members.map((m) => m.userId) }, chatId: { not: null } },
     });

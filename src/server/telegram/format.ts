@@ -98,6 +98,11 @@ Transaksi berulang (draf dikirim tiap jatuh tempo):
 • <code>langganan spotify 55rb tiap tgl 12 dari bca</code>
 Atau kirim <b>foto struk</b>.
 
+Dompet keluarga:
+• <code>transfer istri 5jt, dapur 4jt jajan 1jt</code> — pecah ke Dapur & dompet pribadi istri
+• <code>setor dapur 500rb</code> — dari dompet pribadimu ke Dapur
+• Pengeluaran anggota otomatis dari Dapur/Pribadi sesuai kategori; tulis <i>dapur</i> atau <i>pribadi</i> untuk memilih sendiri.
+
 <b>Tanya langsung</b>
 • <i>berapa saldo BCA?</i>
 • <i>pengeluaran makan minggu ini</i>
@@ -122,5 +127,8 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /hutang — daftar hutang
 /piutang — daftar piutang
 /investasi — ringkasan investasi
+/dompet — saldo dompet Dapur & pribadi
+/undang — kode undangan anggota keluarga (pemilik)
+/akun — tautan atur login dashboard
 /batal — batalkan input yang sedang berjalan
 /bantuan — pesan ini`;

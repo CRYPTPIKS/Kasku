@@ -155,6 +155,34 @@ export default async function DashboardPage() {
             </ul>
           )}
         </Card>
+        {(d.family.wallets.length > 0 || d.family.partners.length > 0) && (
+          <Card>
+            <CardHeader title="Dompet keluarga" subtitle="Dapur kelihatan berdua; pasangan cuma totalnya" />
+            <dl className="space-y-1 px-4 py-4 text-sm sm:px-5">
+              {d.family.wallets.map((w) => (
+                <div key={w.id} className="flex justify-between gap-2">
+                  <dt>
+                    <Link href={`/rekening/${w.id}`} className="text-slate-600 hover:underline">
+                      {w.walletKind === "dapur" ? "🍳" : "👛"} {w.name}
+                    </Link>
+                  </dt>
+                  <dd className="font-semibold">
+                    <Money value={w.balance} />
+                  </dd>
+                </div>
+              ))}
+              {d.family.partners.map((p) => (
+                <div key={p.userId} className="pt-2 text-slate-600">
+                  <p className="font-medium text-slate-800">{p.name}</p>
+                  <p>
+                    Saldo {formatRupiah(p.balance)} · keluar bulan ini {formatRupiah(p.monthExpense)}
+                  </p>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        )}
+        {d.isOwner && (
         <Card>
           <CardHeader
             title="Jatuh tempo"
@@ -190,6 +218,8 @@ export default async function DashboardPage() {
             </ul>
           )}
         </Card>
+        )}
+        {d.isOwner && (
         <Card>
           <CardHeader
             title="Kekayaan bersih"
@@ -212,6 +242,7 @@ export default async function DashboardPage() {
             </dl>
           </div>
         </Card>
+        )}
       </div>
     </div>
   );

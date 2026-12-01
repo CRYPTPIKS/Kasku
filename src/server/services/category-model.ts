@@ -9,6 +9,7 @@ import { SEED_EXAMPLES } from "@/lib/ml/seed-examples";
 import { prisma } from "../db";
 import { logger } from "../logger";
 import { canWrite, type ServiceContext } from "../context";
+import { categoryVisibleWhere, requireOwner } from "../access";
 import { AppError } from "../errors";
 
 const WEIGHT = { seed: 1, keyword: 2, rule: 4, user: 4 };
@@ -150,7 +151,8 @@ export async function getCategoryPredictor(ctx: ServiceContext): Promise<Categor
     if (!household?.smartCategoryEnabled) return null;
     const [model, categories] = await Promise.all([
       loadModel(ctx.householdId),
-      prisma.category.findMany({ where: { householdId: ctx.householdId, isArchived: false }, select: { id: true, kind: true } }),
+      // Hanya kategori yang kelihatan oleh pengguna ini (anggota tidak dapat tebakan kategori usaha/pribadi pemilik).
+      prisma.category.findMany({ where: { householdId: ctx.householdId, isArchived: false, ...categoryVisibleWhere(ctx) }, select: { id: true, kind: true } }),
     ]);
     if (!model) return null;
     const allowed = {
@@ -165,6 +167,7 @@ export async function getCategoryPredictor(ctx: ServiceContext): Promise<Categor
 }
 
 export async function categoryModelStatus(ctx: ServiceContext) {
+  requireOwner(ctx);
   const [household, row] = await Promise.all([
     prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId }, select: { smartCategoryEnabled: true } }),
     prisma.categoryModel.findUnique({
@@ -176,12 +179,14 @@ export async function categoryModelStatus(ctx: ServiceContext) {
 }
 
 export async function setSmartCategoryEnabled(ctx: ServiceContext, enabled: boolean) {
+  requireOwner(ctx);
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah pengaturan.", "forbidden");
   await prisma.household.update({ where: { id: ctx.householdId }, data: { smartCategoryEnabled: enabled } });
 }
 
 /** Latih ulang sekarang dari halaman Pengaturan. */
 export async function retrainCategoryModel(ctx: ServiceContext) {
+  requireOwner(ctx);
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah pengaturan.", "forbidden");
   return trainCategoryModel(ctx.householdId);
 }

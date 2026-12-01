@@ -4,19 +4,21 @@ export interface SeedCategory {
   icon: string;
   color: string;
   keywords: string[];
+  /** Pengeluaran anggota keluarga di kategori ini diambil dari dompet Dapur. */
+  dapur?: boolean;
 }
 
 export const EXPENSE_CATEGORIES: SeedCategory[] = [
   { name: "Makan & Minum", icon: "🍜", color: "#f97316", keywords: ["makan", "minum", "kopi", "sarapan", "makan siang", "makan malam", "resto", "warung", "gofood", "grabfood", "shopeefood", "bakso", "nasi", "jajan", "snack", "starbucks", "mcd", "kfc"] },
-  { name: "Belanja Harian", icon: "🛒", color: "#22c55e", keywords: ["belanja", "indomaret", "alfamart", "supermarket", "sayur", "pasar", "superindo", "hypermart", "lotte", "transmart", "sembako", "galon"] },
+  { name: "Belanja Harian", dapur: true, icon: "🛒", color: "#22c55e", keywords: ["belanja", "indomaret", "alfamart", "supermarket", "sayur", "pasar", "superindo", "hypermart", "lotte", "transmart", "sembako", "galon"] },
   { name: "Transportasi", icon: "🚗", color: "#3b82f6", keywords: ["bensin", "pertalite", "pertamax", "bbm", "parkir", "tol", "e-toll", "ojek", "gojek", "grab", "gocar", "grabcar", "krl", "mrt", "transjakarta", "kereta", "taksi", "bus"] },
-  { name: "Tagihan & Utilitas", icon: "💡", color: "#eab308", keywords: ["listrik", "pln", "token", "air", "pdam", "internet", "wifi", "indihome", "biznet", "pulsa", "paket data", "bpjs", "iuran", "gas"] },
-  { name: "Tempat Tinggal", icon: "🏠", color: "#a855f7", keywords: ["sewa", "kos", "kost", "kontrakan", "ipl", "cicilan rumah", "kpr", "renovasi"] },
+  { name: "Tagihan & Utilitas", dapur: true, icon: "💡", color: "#eab308", keywords: ["listrik", "pln", "token", "air", "pdam", "internet", "wifi", "indihome", "biznet", "pulsa", "paket data", "bpjs", "iuran", "gas"] },
+  { name: "Tempat Tinggal", dapur: true, icon: "🏠", color: "#a855f7", keywords: ["sewa", "kos", "kost", "kontrakan", "ipl", "cicilan rumah", "kpr", "renovasi"] },
   { name: "Kesehatan", icon: "💊", color: "#ef4444", keywords: ["obat", "apotek", "dokter", "rumah sakit", "klinik", "vitamin", "kimia farma", "k24", "lab"] },
   { name: "Pendidikan", icon: "📚", color: "#0ea5e9", keywords: ["sekolah", "kursus", "buku", "spp", "kuliah", "les", "pelatihan", "udemy"] },
   { name: "Hiburan", icon: "🎬", color: "#ec4899", keywords: ["bioskop", "film", "netflix", "spotify", "youtube", "game", "konser", "liburan", "nonton", "disney"] },
   { name: "Belanja Pribadi", icon: "🛍️", color: "#d946ef", keywords: ["baju", "sepatu", "tokopedia", "shopee", "lazada", "skincare", "kosmetik", "potong rambut", "salon"] },
-  { name: "Keluarga & Anak", icon: "👨‍👩‍👧", color: "#14b8a6", keywords: ["anak", "susu", "popok", "keluarga", "orang tua", "uang jajan"] },
+  { name: "Keluarga & Anak", dapur: true, icon: "👨‍👩‍👧", color: "#14b8a6", keywords: ["anak", "susu", "popok", "keluarga", "orang tua", "uang jajan"] },
   { name: "Sosial & Donasi", icon: "🤲", color: "#84cc16", keywords: ["zakat", "infaq", "sedekah", "donasi", "kondangan", "sumbangan", "hadiah", "kado", "arisan"] },
   { name: "Asuransi", icon: "🛡️", color: "#64748b", keywords: ["asuransi", "premi", "prudential", "allianz", "axa"] },
   { name: "Biaya Admin & Bank", icon: "🏦", color: "#78716c", keywords: ["admin", "biaya transfer", "biaya admin", "bunga kartu", "materai"] },

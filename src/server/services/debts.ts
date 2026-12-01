@@ -3,6 +3,7 @@ import { addMonthsJakarta, formatDate, jakartaParts } from "@/lib/dates";
 import { prisma, type Tx } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
+import { requireOwner } from "../access";
 import { writeAudit } from "../audit";
 import {
   debtInputSchema,
@@ -61,6 +62,7 @@ async function assertAccount(tx: Tx, ctx: ServiceContext, accountId: string | nu
  * Jika rekening diisi, uang pinjaman ikut tercatat masuk/keluar rekening.
  */
 export async function createDebt(ctx: ServiceContext, raw: DebtInput, opts: { source?: Source } = {}) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = debtInputSchema.parse(raw);
   const schedule =
@@ -110,6 +112,7 @@ export async function createDebt(ctx: ServiceContext, raw: DebtInput, opts: { so
 
 /** Bayar hutang / terima cicilan piutang. */
 export async function recordDebtPayment(ctx: ServiceContext, debtId: string, raw: DebtPaymentInput, opts: { source?: Source } = {}) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = debtPaymentInputSchema.parse(raw);
   return prisma.$transaction(async (tx) => {
@@ -153,6 +156,7 @@ export async function updateDebtDetails(
   id: string,
   raw: { counterparty?: string; dueDate?: Date | null; note?: string | null; reminderDaysBefore?: number },
 ) {
+  requireOwner(ctx);
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
     const before = await tx.debt.findFirst({ where: { id, householdId: ctx.householdId } });
@@ -176,6 +180,7 @@ export async function updateDebtDetails(
 
 /** Hapus hutang/piutang beserta transaksi terkaitnya (transaksi di-soft delete). */
 export async function deleteDebt(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
     const before = await tx.debt.findFirst({ where: { id, householdId: ctx.householdId }, include: { installments: true } });
@@ -205,6 +210,7 @@ export function nextInstallment(d: DebtWithInstallments) {
 }
 
 export async function listDebts(ctx: ServiceContext, opts: { direction?: DebtDirection; includePaid?: boolean } = {}) {
+  requireOwner(ctx);
   const debts = await prisma.debt.findMany({
     where: {
       householdId: ctx.householdId,
@@ -236,6 +242,7 @@ function isLikelyStale(d: DebtWithInstallments, now: Date) {
 }
 
 export async function getDebt(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   const debt = await prisma.debt.findFirst({
     where: { id, householdId: ctx.householdId },
     include: {
@@ -256,6 +263,7 @@ export async function getDebt(ctx: ServiceContext, id: string) {
 }
 
 export async function debtSummary(ctx: ServiceContext) {
+  requireOwner(ctx);
   const rows = await prisma.debt.groupBy({
     by: ["direction"],
     where: { householdId: ctx.householdId, status: { not: "paid" } },
@@ -275,6 +283,7 @@ export async function debtSummary(ctx: ServiceContext) {
 
 /** Cicilan/jatuh tempo yang belum lunas dalam `days` hari ke depan (termasuk yang terlambat). */
 export async function upcomingDebtDues(ctx: ServiceContext, days = 7, now = new Date()) {
+  requireOwner(ctx);
   const until = new Date(now.getTime() + days * 86400000);
   const debts = await prisma.debt.findMany({
     where: { householdId: ctx.householdId, status: { not: "paid" } },
@@ -297,6 +306,7 @@ export async function upcomingDebtDues(ctx: ServiceContext, days = 7, now = new 
 
 /** Cari hutang/piutang aktif berdasarkan nama pihak (untuk bot). */
 export async function findActiveDebtsByCounterparty(ctx: ServiceContext, name: string, direction?: DebtDirection | null) {
+  requireOwner(ctx);
   return prisma.debt.findMany({
     where: {
       householdId: ctx.householdId,

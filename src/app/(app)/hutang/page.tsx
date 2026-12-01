@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { formatDate } from "@/lib/dates";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { canWrite } from "@/server/context";
 import { debtSummary, DEBT_STATUS_LABELS, listDebts, nextInstallment } from "@/server/services/debts";
 import { LinkButton } from "@/components/ui/button";
@@ -18,7 +18,7 @@ const TABS = [
 ];
 
 export default async function DebtsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const sp = await searchParams;
   const tab = TABS.find((t) => t.key === sp.tab) ?? TABS[0]!;
   const [summary, debts] = await Promise.all([

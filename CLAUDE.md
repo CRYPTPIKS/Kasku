@@ -6,6 +6,7 @@ Kasku = pencatat keuangan keluarga self-hosted: dashboard web (Next.js App Route
 
 - **Bahasa**: semua teks UI, pesan bot, dan pesan error pakai bahasa Indonesia santai. Komentar kode juga bahasa Indonesia.
 - **Rekening usaha**: rekening yang punya `businessId` (BRI = rekening usaha) **tidak ikut** total saldo pribadi/kekayaan bersih; ditampilkan terpisah (lihat `services/accounts.ts`, `services/businesses.ts`, `services/networth.ts`).
+- **Privasi anggota keluarga** (`server/access.ts`): pemilik (Rafa, role owner) + anggota (istri, role member). Rekening/dompet cuma kelihatan rinci ke pemiliknya (`Account.ownerUserId`), kecuali `shared` (dompet Dapur). Transaksi kelihatan kalau salah satu rekeningnya kelihatan (nama rekening pasangan disamarkan). Pasangan cuma lihat TOTAL (`services/family.ts` → `familySummary`). Usaha, hutang, investasi, impor mutasi, pengaturan bot & anggota = `requireOwner`. **Setiap query baru ke Transaction/Account/Budget/Category/Receipt wajib pakai filter `*VisibleWhere(ctx)`** — tegakkan di service, bukan cuma di UI.
 - **Server kecil** (RAM 1,9 GB, 2 core, tanpa GPU): jangan tambah LLM lokal, AI cloud berbayar, atau dependensi/proses berat. "Pintar" = aturan + model ringan (`lib/ml/category-model.ts`).
 - **Data pribadi**: file mutasi bank asli jangan pernah di-commit. Tes pakai contoh anonim di `tests/fixtures/mutasi.ts`.
 - **Alur kerja**: jabarkan rencana ke Rafa dulu sebelum ngoding fitur baru; buka PR, **jangan merge tanpa oke Rafa**.
@@ -16,10 +17,12 @@ Kasku = pencatat keuangan keluarga self-hosted: dashboard web (Next.js App Route
 src/app/(app)/<fitur>/     halaman dashboard + actions.ts (server action) per fitur:
                            transaksi, rekening, kategori, anggaran, hutang, investasi,
                            usaha, berulang, impor, laporan, pengaturan
+src/app/atur-akun/         halaman publik: anggota baru atur email & kata sandi (tautan dari bot)
 src/app/api/               route handler: telegram/webhook, export/*, health, transactions
 src/components/            tampilan saja (ui/, transactions/, reports/, ...), tanpa logika bisnis
 src/lib/                   fungsi murni tanpa I/O (gampang dites)
-  parsing/                 parser teks bot: transaction-text, amount, question, receipt-text
+  parsing/                 parser teks bot: transaction-text, amount, question, receipt-text,
+                           wallet-text (transfer gajian dipecah ke Dapur/Pribadi, setor dapur)
   import/                  parser mutasi: bca-pdf.ts, bri-csv.ts, types.ts
   ml/                      model kategori ringan + seed-examples
   money.ts dates.ts recurring.ts analysis-period.ts csv.ts
@@ -27,15 +30,18 @@ src/server/
   services/                LOGIKA BISNIS — semua pintu (UI, bot, worker) lewat sini
                            transactions, accounts, categories, budgets, debts, investments,
                            businesses, reports, trends, analysis, recurring, bank-import,
-                           category-model, notification-settings, dashboard, networth
+                           category-model, notification-settings, dashboard, networth,
+                           family (undangan anggota, dompet Dapur/Pribadi, total pasangan)
   telegram/                bot: bot.ts (setup), handlers.ts (registerHandlers), commands.ts,
                            multi.ts (multi-transaksi), questions.ts (tanya jawab), recurring.ts,
-                           statement.ts (impor mutasi via bot), format.ts (format pesan)
+                           statement.ts (impor mutasi via bot), format.ts (format pesan),
+                           family.ts (kode undangan, /undang /akun /dompet, transfer ke dompet)
   notifications/           reminders.ts, summaries.ts (ringkasan harian/mingguan), telegram-sender.ts
   receipts/ + queue/       OCR struk (tesseract/http/mock) lewat antrean BullMQ
   import/read-statement.ts baca file mutasi → parser di lib/import
   validation/              skema zod semua input
-  auth/                    argon2, sesi, rate limit
+  auth/                    argon2, sesi, rate limit; current.ts: requireUser / requireOwnerUser
+  access.ts                aturan privasi antar-anggota (filter query + requireOwner)
   ledger.ts                aturan double-entry (murni)
   context.ts               ServiceContext (household, user, peran, sumber)
 src/worker/index.ts        worker: OCR struk, pengingat tiap 15 menit, ringkasan harian 08.00 &

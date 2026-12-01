@@ -15,6 +15,7 @@ import type { Statement, StatementRow } from "@/lib/import/types";
 import { MODEL_CONFIDENT, merchantKey, normalizeText, suggestCategory } from "@/lib/parsing/transaction-text";
 import { prisma } from "../db";
 import type { ServiceContext } from "../context";
+import { requireOwner } from "../access";
 import { canWrite } from "../context";
 import { AppError, notFound } from "../errors";
 import { listAccounts, type AccountWithBalance } from "./accounts";
@@ -114,6 +115,7 @@ function ownAccountIn(row: StatementRow, accounts: AccountWithBalance[], selfId:
 const DAY = 86_400_000;
 
 export async function createImportBatch(ctx: ServiceContext, inputs: StatementInput[]) {
+  requireOwner(ctx);
   if (!canWrite(ctx)) throw new AppError("Tidak punya izin mengubah data.", "forbidden");
   if (!inputs.length) throw new AppError("Pilih minimal satu file.");
   const [accounts, categories, predictor, merchantRules] = await Promise.all([
@@ -232,6 +234,7 @@ export async function createImportBatch(ctx: ServiceContext, inputs: StatementIn
 }
 
 export async function getImportBatch(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   const b = await prisma.importBatch.findFirst({ where: { id, householdId: ctx.householdId } });
   if (!b) throw notFound("Pratinjau impor");
   return { ...b, data: b.data as unknown as BatchData };
@@ -252,6 +255,7 @@ export interface RowEdit {
 
 /** Simpan baris yang dicentang. Mengembalikan jumlah transaksi yang dibuat & dilewati. */
 export async function commitImportBatch(ctx: ServiceContext, id: string, edits: Map<number, RowEdit>) {
+  requireOwner(ctx);
   if (!canWrite(ctx)) throw new AppError("Tidak punya izin mengubah data.", "forbidden");
   const batch = await getImportBatch(ctx, id);
   let created = 0;
@@ -310,6 +314,7 @@ export async function commitImportBatch(ctx: ServiceContext, id: string, edits: 
 }
 
 export async function deleteImportBatch(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   await getImportBatch(ctx, id);
   await prisma.importBatch.delete({ where: { id } });
 }

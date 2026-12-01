@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
 import { writeAudit } from "../audit";
+import { budgetVisibleWhere, categoryVisibleWhere } from "../access";
 import { budgetInputSchema, type BudgetInput } from "../validation/tahap4";
 import { totalsByCategory } from "./reports";
 
@@ -47,7 +48,7 @@ export async function listBudgetStatus(ctx: ServiceContext, month?: { year: numb
   const { start, end } = monthRange(m.year, m.month);
   const [budgets, totals, categories] = await Promise.all([
     prisma.budget.findMany({
-      where: { householdId: ctx.householdId, isActive: true },
+      where: { householdId: ctx.householdId, isActive: true, ...budgetVisibleWhere(ctx) },
       include: { category: { select: { id: true, name: true, icon: true, sortOrder: true } }, periods: { where: { month: key } } },
     }),
     // Anggaran per kategori menghitung semua transaksi kategori itu, termasuk usaha.
@@ -103,19 +104,19 @@ export async function listBudgetStatus(ctx: ServiceContext, month?: { year: numb
 export async function setBudget(ctx: ServiceContext, raw: BudgetInput) {
   assertWrite(ctx);
   const input = budgetInputSchema.parse(raw);
-  const category = await prisma.category.findFirst({ where: { id: input.categoryId, householdId: ctx.householdId } });
+  const category = await prisma.category.findFirst({ where: { id: input.categoryId, householdId: ctx.householdId, ...categoryVisibleWhere(ctx) } });
   if (!category) throw notFound("Kategori");
   if (category.kind !== "expense") throw new AppError("Anggaran hanya untuk kategori pengeluaran.", "validation", { categoryId: "Pilih kategori pengeluaran" });
   const month = input.month && parseMonthKey(input.month) ? input.month : monthKeyOf(currentMonthRange().year, currentMonthRange().month);
 
   return prisma.$transaction(async (tx) => {
-    const before = await tx.budget.findUnique({ where: { householdId_categoryId: { householdId: ctx.householdId, categoryId: input.categoryId } } });
+    const before = await tx.budget.findFirst({ where: { householdId: ctx.householdId, ownerUserId: ctx.userId, categoryId: input.categoryId } });
     const budget = before
       ? await tx.budget.update({
           where: { id: before.id },
           data: { isActive: true, ...(input.scope === "default" ? { amount: input.amount } : {}) },
         })
-      : await tx.budget.create({ data: { householdId: ctx.householdId, categoryId: input.categoryId, amount: input.amount } });
+      : await tx.budget.create({ data: { householdId: ctx.householdId, ownerUserId: ctx.userId, categoryId: input.categoryId, amount: input.amount } });
     if (input.scope === "month") {
       await tx.budgetPeriod.upsert({
         where: { budgetId_month: { budgetId: budget.id, month } },
@@ -135,7 +136,7 @@ export async function setBudget(ctx: ServiceContext, raw: BudgetInput) {
 export async function deleteBudget(ctx: ServiceContext, id: string) {
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
-    const before = await tx.budget.findFirst({ where: { id, householdId: ctx.householdId } });
+    const before = await tx.budget.findFirst({ where: { id, householdId: ctx.householdId, ...budgetVisibleWhere(ctx) } });
     if (!before) throw notFound("Anggaran");
     const after = await tx.budget.update({ where: { id }, data: { isActive: false } });
     await writeAudit(tx, ctx, { entityType: "Budget", entityId: id, action: "delete", before, after });

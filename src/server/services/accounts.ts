@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
 import { writeAudit } from "../audit";
+import { accountVisibleWhere, requireOwner } from "../access";
 import { accountInputSchema, type AccountInput } from "../validation/account";
 
 export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
@@ -12,6 +13,7 @@ export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
   credit_card: "Kartu kredit",
   deposit: "Deposito",
   other: "Lainnya",
+  wallet: "Dompet",
 };
 
 const DEFAULT_TYPES: { kind: AccountKind; isLiability: boolean }[] = [
@@ -21,6 +23,7 @@ const DEFAULT_TYPES: { kind: AccountKind; isLiability: boolean }[] = [
   { kind: "credit_card", isLiability: true },
   { kind: "deposit", isLiability: false },
   { kind: "other", isLiability: false },
+  { kind: "wallet", isLiability: false },
 ];
 
 /** Pastikan jenis rekening bawaan tersedia untuk household. */
@@ -64,6 +67,9 @@ export interface AccountWithBalance {
   color: string | null;
   isArchived: boolean;
   businessId: string | null;
+  ownerUserId: string | null;
+  shared: boolean;
+  walletKind: "dapur" | "personal" | null;
   initialBalance: number;
   creditLimit: number | null;
   balance: number;
@@ -71,7 +77,7 @@ export interface AccountWithBalance {
 
 export async function listAccounts(ctx: ServiceContext, opts: { includeArchived?: boolean } = {}): Promise<AccountWithBalance[]> {
   const accounts = await prisma.account.findMany({
-    where: { householdId: ctx.householdId, ...(opts.includeArchived ? {} : { isArchived: false }) },
+    where: { householdId: ctx.householdId, ...accountVisibleWhere(ctx), ...(opts.includeArchived ? {} : { isArchived: false }) },
     include: { accountType: true },
     orderBy: [{ isArchived: "asc" }, { accountType: { sortOrder: "asc" } }, { sortOrder: "asc" }, { name: "asc" }],
   });
@@ -91,6 +97,9 @@ export async function listAccounts(ctx: ServiceContext, opts: { includeArchived?
     color: a.color,
     isArchived: a.isArchived,
     businessId: a.businessId,
+    ownerUserId: a.ownerUserId,
+    shared: a.shared,
+    walletKind: a.walletKind,
     initialBalance: Number(a.initialBalance),
     creditLimit: a.creditLimit === null ? null : Number(a.creditLimit),
     balance: Math.round((Number(a.initialBalance) + (movements.get(a.id) ?? 0)) * 100) / 100,
@@ -135,6 +144,7 @@ async function assertUniqueAliases(ctx: ServiceContext, aliases: string[], excep
 
 async function assertBusiness(ctx: ServiceContext, businessId: string | null | undefined) {
   if (!businessId) return;
+  requireOwner(ctx);
   const b = await prisma.business.findFirst({ where: { id: businessId, householdId: ctx.householdId } });
   if (!b) throw notFound("Usaha");
 }
@@ -161,6 +171,7 @@ export async function createAccount(ctx: ServiceContext, raw: AccountInput) {
         aliases: input.aliases,
         color: input.color,
         businessId: input.businessId ?? null,
+        ownerUserId: ctx.userId,
       },
     });
     await writeAudit(tx, ctx, { entityType: "Account", entityId: account.id, action: "create", after: account });
@@ -171,7 +182,7 @@ export async function createAccount(ctx: ServiceContext, raw: AccountInput) {
 export async function updateAccount(ctx: ServiceContext, id: string, raw: AccountInput) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
   const input = accountInputSchema.parse(raw);
-  const before = await prisma.account.findFirst({ where: { id, householdId: ctx.householdId } });
+  const before = await prisma.account.findFirst({ where: { id, householdId: ctx.householdId, ...accountVisibleWhere(ctx) } });
   if (!before) throw notFound("Rekening");
   await ensureAccountTypes(ctx.householdId);
   await assertUniqueAliases(ctx, input.aliases, id);
@@ -201,7 +212,7 @@ export async function updateAccount(ctx: ServiceContext, id: string, raw: Accoun
 
 export async function setAccountArchived(ctx: ServiceContext, id: string, archived: boolean) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
-  const before = await prisma.account.findFirst({ where: { id, householdId: ctx.householdId } });
+  const before = await prisma.account.findFirst({ where: { id, householdId: ctx.householdId, ...accountVisibleWhere(ctx) } });
   if (!before) throw notFound("Rekening");
   return prisma.$transaction(async (tx) => {
     const account = await tx.account.update({ where: { id }, data: { isArchived: archived } });
@@ -237,8 +248,9 @@ export async function accountUsage(ctx: ServiceContext, id: string): Promise<Acc
  */
 export async function deleteAccount(ctx: ServiceContext, id: string) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
-  const before = await prisma.account.findFirst({ where: { id, householdId: ctx.householdId } });
+  const before = await prisma.account.findFirst({ where: { id, householdId: ctx.householdId, ...accountVisibleWhere(ctx) } });
   if (!before) throw notFound("Rekening");
+  if (before.walletKind) throw new AppError("Dompet keluarga tidak bisa dihapus. Arsipkan saja kalau tidak dipakai.");
   const usage = await accountUsage(ctx, id);
   if (usage.transactions > 0) {
     throw new AppError(`Rekening "${before.name}" masih dipakai di ${usage.transactions} transaksi, jadi tidak bisa dihapus. Arsipkan saja.`);

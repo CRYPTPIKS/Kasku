@@ -14,6 +14,8 @@ export interface CategoryFormValues {
   color: string;
   keywords: string;
   businessId?: string;
+  dapur?: boolean;
+  ownerOnly?: boolean;
 }
 
 export function CategoryForm({
@@ -104,6 +106,20 @@ export function CategoryForm({
           <p className="mt-1 text-xs text-slate-500">Pemasukan & pengeluaran kategori usaha dihitung di halaman Usaha; laporan pribadi hanya menampilkan laba bersihnya. Subkategori ikut induknya.</p>
         </div>
       )}
+      <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="dapur" className="mt-0.5" defaultChecked={initial.dapur ?? false} />
+          <span>
+            <b>Uang Dapur</b>: pengeluaran anggota keluarga di kategori ini otomatis diambil dari dompet Dapur.
+          </span>
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="ownerOnly" className="mt-0.5" defaultChecked={initial.ownerOnly ?? false} />
+          <span>
+            <b>Pribadi</b>: kategori ini cuma kelihatan buat pemilik, tidak buat anggota lain.
+          </span>
+        </label>
+      </div>
       <Button type="submit" disabled={pending}>
         {pending ? "Menyimpan…" : "Simpan kategori"}
       </Button>

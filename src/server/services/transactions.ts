@@ -4,6 +4,7 @@ import { prisma, type Tx } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, isAdmin, type ServiceContext } from "../context";
 import { writeAudit } from "../audit";
+import { canSeeAccount, categoryVisibleWhere, HIDDEN_ACCOUNT_NAME, transactionVisibleWhere } from "../access";
 import { buildLedgerLines, usesCategory } from "../ledger";
 import { recomputeDebt } from "./debt-balance";
 import {
@@ -16,8 +17,8 @@ import {
 
 const transactionInclude = {
   category: { select: { id: true, name: true, icon: true, color: true, kind: true } },
-  fromAccount: { select: { id: true, name: true } },
-  toAccount: { select: { id: true, name: true } },
+  fromAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true } },
+  toAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true } },
   splits: { include: { category: { select: { id: true, name: true, icon: true } } }, orderBy: { sortOrder: "asc" } },
   tags: { include: { tag: { select: { id: true, name: true } } } },
   attachments: true,
@@ -27,20 +28,44 @@ const transactionInclude = {
 
 export type TransactionWithRelations = Prisma.TransactionGetPayload<{ include: typeof transactionInclude }>;
 
+/**
+ * Samarkan nama rekening pribadi orang lain yang ikut muncul di transaksi yang
+ * kelihatan (mis. transfer dari BCA Rafa ke Dapur dilihat istri). Dompet tetap
+ * bernama aslinya (mis. "Pribadi Istri") karena itu bukan rahasia.
+ */
+export function maskTransaction<T extends Pick<TransactionWithRelations, "fromAccount" | "toAccount">>(ctx: ServiceContext, t: T): T {
+  const mask = (a: T["fromAccount"]) => (a && !a.walletKind && !canSeeAccount(ctx, a) ? { ...a, name: HIDDEN_ACCOUNT_NAME } : a);
+  return { ...t, fromAccount: mask(t.fromAccount), toAccount: mask(t.toAccount) };
+}
+
+/** Boleh mengubah/menghapus: semua rekeningnya kelihatan, atau dia sendiri yang mencatat. */
+function assertEditable(ctx: ServiceContext, t: Pick<TransactionWithRelations, "fromAccount" | "toAccount" | "createdById">) {
+  if (t.createdById && t.createdById === ctx.userId) return;
+  for (const a of [t.fromAccount, t.toAccount]) {
+    if (a && !canSeeAccount(ctx, a)) throw new AppError("Transaksi ini melibatkan rekening pribadi pasangan, jadi tidak bisa diubah dari akunmu.", "forbidden");
+  }
+}
+
 function assertWrite(ctx: ServiceContext) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
 }
 
 /** Validasi relasi (rekening, kategori, hutang) milik household yang sama & konsisten. */
-async function validateRelations(tx: Tx, ctx: ServiceContext, data: TransactionData) {
+async function validateRelations(tx: Tx, ctx: ServiceContext, data: TransactionData, keepAccountIds: (string | null)[] = []) {
   const accountIds = [data.fromAccountId, data.toAccountId].filter((x): x is string => Boolean(x));
   if (accountIds.length) {
     const accounts = await tx.account.findMany({
       where: { id: { in: accountIds }, householdId: ctx.householdId },
-      select: { id: true, isArchived: true, name: true },
+      select: { id: true, isArchived: true, name: true, shared: true, ownerUserId: true, walletKind: true },
     });
     for (const id of accountIds) {
-      const acc = accounts.find((a) => a.id === id);
+      const found = accounts.find((a) => a.id === id);
+      // Rekening orang lain tidak boleh dipakai, kecuali: sudah ada di transaksi ini
+      // sebelumnya, atau tujuan transfer ke dompet anggota (mis. uang jajan istri).
+      const allowed =
+        found &&
+        (canSeeAccount(ctx, found) || keepAccountIds.includes(id) || (data.type === "transfer" && id === data.toAccountId && found.walletKind !== null));
+      const acc = allowed ? found : undefined;
       if (!acc) throw new AppError("Rekening tidak ditemukan.", "validation", { [id === data.fromAccountId ? "fromAccountId" : "toAccountId"]: "Rekening tidak ditemukan" });
       if (acc.isArchived) throw new AppError(`Rekening "${acc.name}" sudah diarsipkan.`);
     }
@@ -56,7 +81,7 @@ async function validateRelations(tx: Tx, ctx: ServiceContext, data: TransactionD
   const categoryIds = [data.categoryId, ...data.splits.map((s) => s.categoryId)].filter((x): x is string => Boolean(x));
   if (categoryIds.length) {
     const cats = await tx.category.findMany({
-      where: { id: { in: categoryIds }, householdId: ctx.householdId },
+      where: { id: { in: categoryIds }, householdId: ctx.householdId, ...categoryVisibleWhere(ctx) },
       select: { id: true, kind: true },
     });
     for (const id of new Set(categoryIds)) {
@@ -181,7 +206,7 @@ export async function createTransaction(
     if (created.debtId) await recomputeDebt(tx, created.debtId);
     const full = await tx.transaction.findUniqueOrThrow({ where: { id: created.id }, include: transactionInclude });
     await writeAudit(tx, ctx, { entityType: "Transaction", entityId: created.id, action: "create", after: full });
-    return full;
+    return maskTransaction(ctx, full);
   };
   return opts.tx ? run(opts.tx) : prisma.$transaction(run);
 }
@@ -191,10 +216,11 @@ export async function updateTransaction(ctx: ServiceContext, id: string, raw: Tr
   const data = transactionInputSchema.parse(raw);
   return prisma.$transaction(async (tx) => {
     const before = await tx.transaction.findFirst({
-      where: { id, householdId: ctx.householdId, deletedAt: null },
+      where: { id, householdId: ctx.householdId, deletedAt: null, ...transactionVisibleWhere(ctx) },
       include: transactionInclude,
     });
     if (!before) throw notFound("Transaksi");
+    assertEditable(ctx, before);
     if (await tx.investmentTransaction.findUnique({ where: { transactionId: id }, select: { id: true } })) {
       throw new AppError("Transaksi investasi diubah lewat menu Investasi.");
     }
@@ -203,7 +229,7 @@ export async function updateTransaction(ctx: ServiceContext, id: string, raw: Tr
       if (data.type !== before.type) throw new AppError("Jenis transaksi hutang/piutang tidak bisa diubah.");
       data.debtId = before.debtId;
     }
-    const { debtDirection } = await validateRelations(tx, ctx, data);
+    const { debtDirection } = await validateRelations(tx, ctx, data, [before.fromAccountId, before.toAccountId]);
     const lines = ledgerFor(data, debtDirection, data.status);
     await tx.transaction.update({ where: { id }, data: { ...scalarData(data), updatedById: ctx.userId } });
     await writeChildren(tx, ctx, id, data, lines);
@@ -216,7 +242,7 @@ export async function updateTransaction(ctx: ServiceContext, id: string, raw: Tr
       before,
       after,
     });
-    return after;
+    return maskTransaction(ctx, after);
   });
 }
 
@@ -255,8 +281,12 @@ export async function duplicateTransaction(ctx: ServiceContext, id: string) {
 export async function deleteTransaction(ctx: ServiceContext, id: string) {
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
-    const before = await tx.transaction.findFirst({ where: { id, householdId: ctx.householdId, deletedAt: null } });
+    const before = await tx.transaction.findFirst({
+      where: { id, householdId: ctx.householdId, deletedAt: null, ...transactionVisibleWhere(ctx) },
+      include: transactionInclude,
+    });
     if (!before) throw notFound("Transaksi");
+    assertEditable(ctx, before);
     const after = await tx.transaction.update({
       where: { id },
       data: { deletedAt: new Date(), deletedById: ctx.userId, updatedById: ctx.userId },
@@ -271,7 +301,7 @@ export async function deleteTransaction(ctx: ServiceContext, id: string) {
 export async function restoreTransaction(ctx: ServiceContext, id: string) {
   if (!isAdmin(ctx)) throw new AppError("Hanya admin yang bisa memulihkan transaksi.", "forbidden");
   return prisma.$transaction(async (tx) => {
-    const before = await tx.transaction.findFirst({ where: { id, householdId: ctx.householdId, NOT: { deletedAt: null } } });
+    const before = await tx.transaction.findFirst({ where: { id, householdId: ctx.householdId, NOT: { deletedAt: null }, ...transactionVisibleWhere(ctx) } });
     if (!before) throw notFound("Transaksi terhapus");
     const after = await tx.transaction.update({
       where: { id },
@@ -285,11 +315,11 @@ export async function restoreTransaction(ctx: ServiceContext, id: string) {
 
 export async function getTransaction(ctx: ServiceContext, id: string, opts: { includeDeleted?: boolean } = {}) {
   const t = await prisma.transaction.findFirst({
-    where: { id, householdId: ctx.householdId, ...(opts.includeDeleted ? {} : { deletedAt: null }) },
+    where: { id, householdId: ctx.householdId, ...(opts.includeDeleted ? {} : { deletedAt: null }), ...transactionVisibleWhere(ctx) },
     include: transactionInclude,
   });
   if (!t) throw notFound("Transaksi");
-  return t;
+  return maskTransaction(ctx, t);
 }
 
 export function buildTransactionWhere(ctx: ServiceContext, raw: TransactionFilter): Prisma.TransactionWhereInput {
@@ -303,6 +333,8 @@ export function buildTransactionWhere(ctx: ServiceContext, raw: TransactionFilte
   const to = f.to ? parseDateInput(f.to) : null;
   if (from || to) where.occurredAt = { ...(from ? { gte: from } : {}), ...(to ? { lt: addDays(to, 1) } : {}) };
   const and: Prisma.TransactionWhereInput[] = [];
+  const visible = transactionVisibleWhere(ctx);
+  if (visible.OR) and.push(visible);
   if (f.categoryId) and.push({ OR: [{ categoryId: f.categoryId }, { splits: { some: { categoryId: f.categoryId } } }] });
   if (f.accountId) and.push({ OR: [{ fromAccountId: f.accountId }, { toAccountId: f.accountId }] });
   if (f.tag) and.push({ tags: { some: { tag: { name: f.tag.toLowerCase() } } } });
@@ -334,20 +366,21 @@ export async function listTransactions(ctx: ServiceContext, raw: TransactionFilt
     }),
     prisma.transaction.count({ where }),
   ]);
-  return { items, total, page: f.page, pageSize: f.pageSize, pageCount: Math.max(1, Math.ceil(total / f.pageSize)) };
+  return { items: items.map((t) => maskTransaction(ctx, t)), total, page: f.page, pageSize: f.pageSize, pageCount: Math.max(1, Math.ceil(total / f.pageSize)) };
 }
 
 /** Semua transaksi sesuai filter (untuk ekspor), dibatasi agar aman. */
 export async function listTransactionsForExport(ctx: ServiceContext, raw: TransactionFilter = {}, limit = 50000) {
-  return prisma.transaction.findMany({
+  const items = await prisma.transaction.findMany({
     where: buildTransactionWhere(ctx, raw),
     include: transactionInclude,
     orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }],
     take: limit,
   });
+  return items.map((t) => maskTransaction(ctx, t));
 }
 
 export async function countDrafts(ctx: ServiceContext) {
-  return prisma.transaction.count({ where: { householdId: ctx.householdId, status: "draft", deletedAt: null } });
+  return prisma.transaction.count({ where: { householdId: ctx.householdId, status: "draft", deletedAt: null, ...transactionVisibleWhere(ctx) } });
 }
 

@@ -28,6 +28,9 @@ import { getCategoryPredictor } from "../services/category-model";
 import { handleMultiCallback, startMulti } from "./multi";
 import { handleStatementDocument, isStatementDocument } from "./statement";
 import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./recurring";
+import { cmdAkun, cmdDompet, cmdUndang, handleWalletCallback, handleWalletText, joinWithInvite, walletForExpense } from "./family";
+import { INVITE_CODE_RE } from "../services/family";
+import { categoryVisibleWhere } from "../access";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
 export interface BotState {
@@ -264,12 +267,16 @@ async function handleText(ctx: BotContext) {
   if (!text || text.startsWith("/")) return;
   if (text.length > 500) return reply(ctx, "Pesan terlalu panjang. Maksimal 500 huruf per pesan.");
   if (await handleAwaitingInput(ctx, text)) return;
+  if (await handleWalletText(ctx, text)) {
+    await setAwaiting(ctx.state.telegramUserId, null);
+    return;
+  }
 
   const svc = ctx.state.svc;
   const [accounts, categories, rules, predictor] = await Promise.all([
     listAccounts(svc),
     listCategories(svc),
-    prisma.categoryMerchantRule.findMany({ where: { householdId: svc.householdId }, select: { merchantKey: true, categoryId: true } }),
+    prisma.categoryMerchantRule.findMany({ where: { householdId: svc.householdId, category: categoryVisibleWhere(svc) }, select: { merchantKey: true, categoryId: true } }),
     getCategoryPredictor(svc),
   ]);
   if (
@@ -304,6 +311,10 @@ async function handleText(ctx: BotContext) {
     const parts = splitTransactions(text, parserCtx);
     if (parts) {
       await setAwaiting(ctx.state.telegramUserId, null);
+      // Anggota keluarga: pengeluaran tanpa rekening masuk Dapur/Pribadi sesuai kategori.
+      for (const p of parts) {
+        if (p.intent === "expense" && !p.fromAccountId) p.fromAccountId = await walletForExpense(svc, `${p.description ?? ""} ${text}`, p.categoryId);
+      }
       return startMulti(ctx, parts);
     }
   }
@@ -324,6 +335,10 @@ async function handleText(ctx: BotContext) {
     return handleFinanceIntent(ctx, parsed, text);
   }
 
+  if (parsed.intent === "expense" && !parsed.fromAccountId) {
+    // Anggota keluarga: otomatis dari dompet Dapur/Pribadi (bisa diganti lewat tombol rekening).
+    parsed.fromAccountId = await walletForExpense(svc, text, parsed.categoryId);
+  }
   const t = await createTransaction(
     svc,
     {
@@ -394,6 +409,7 @@ async function handleCallback(ctx: BotContext) {
   if (prefix === "q" && action) return handleQuestionCallback(ctx, action);
   if (prefix === "mt" && action && id) return handleMultiCallback(ctx, action, id, arg);
   if (prefix === "rec" && action && id) return handleRecurringCallback(ctx, action, id);
+  if (prefix === "wl" && action && id) return handleWalletCallback(ctx, action, id, arg);
   if (prefix !== "tx" || !action || !id) return ctx.answerCallbackQuery();
   const svc = ctx.state.svc;
 
@@ -521,14 +537,32 @@ async function handleCallback(ctx: BotContext) {
 // ---------------------------------------------------------------------------
 
 export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<string>) {
+  // 0) Kesalahan untuk pengguna (AppError, mis. "Fitur ini khusus pemilik") dibalas apa adanya.
+  bot.use(async (ctx, next) => {
+    try {
+      await next();
+    } catch (err) {
+      const payload = toErrorPayload(err);
+      if (payload.code === "internal") throw err;
+      if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: payload.message.slice(0, 190), show_alert: true }).catch(() => undefined);
+      else await ctx.reply(payload.message).catch(() => undefined);
+    }
+  });
   // 1) Hanya chat pribadi dari pengguna yang diizinkan.
   bot.use(async (ctx, next) => {
     const from = ctx.from;
     if (!from || from.is_bot) return;
     if (ctx.chat && ctx.chat.type !== "private") return;
-    if (!allowedUserIds.has(String(from.id))) {
+    // Anggota keluarga yang bergabung lewat kode undangan tidak perlu masuk whitelist.
+    const known = await prisma.telegramIdentity.findUnique({ where: { telegramUserId: BigInt(from.id) }, select: { id: true } });
+    const invite = known ? null : INVITE_CODE_RE.exec(ctx.message?.text ?? "");
+    if (invite) {
+      await joinWithInvite(ctx, invite[1]!);
+      return;
+    }
+    if (!known && !allowedUserIds.has(String(from.id))) {
       logger.warn("Pesan Telegram dari pengguna tidak diizinkan diabaikan", { telegramUserId: String(from.id) });
-      if (ctx.message?.text?.startsWith("/start")) await ctx.reply("Maaf, bot ini bersifat privat.");
+      if (ctx.message?.text?.startsWith("/start")) await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang, kirim kode undangannya (KSK-…).");
       return;
     }
     const identity = await resolveIdentity(from, ctx.chat?.id);
@@ -554,6 +588,9 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("hutang", cmdDebts("payable"));
   bot.command("piutang", cmdDebts("receivable"));
   bot.command("investasi", cmdInvestasi);
+  bot.command("dompet", cmdDompet);
+  bot.command("undang", cmdUndang);
+  bot.command("akun", cmdAkun);
   bot.command("batal", async (ctx) => {
     await setAwaiting(ctx.state.telegramUserId, null);
     return reply(ctx, "Dibatalkan. Draf yang sudah dibuat tetap ada dan bisa dihapus dari pesannya atau dashboard.");

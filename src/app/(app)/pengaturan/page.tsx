@@ -7,7 +7,9 @@ import { PasswordForm } from "@/components/settings/password-form";
 import { ActionForm } from "@/components/ui/action-form";
 import { categoryModelStatus } from "@/server/services/category-model";
 import { getNotificationSettings } from "@/server/services/notification-settings";
-import { retrainCategoryModelAction, setSmartCategoryAction, updateNotificationSettingsAction } from "./actions";
+import { createInviteAction, removeMemberAction, retrainCategoryModelAction, setSmartCategoryAction, updateNotificationSettingsAction } from "./actions";
+import { isOwner } from "@/server/access";
+import { activeInvite, listMembers } from "@/server/services/family";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: "Pengaturan" };
@@ -15,14 +17,17 @@ export const metadata: Metadata = { title: "Pengaturan" };
 export default async function SettingsPage() {
   const { user, ctx } = await requireUser();
   const telegramReady = isTelegramConfigured();
-  const [household, sessions, telegramIds, smart, notif] = await Promise.all([
+  const owner = isOwner(ctx);
+  const [household, sessions, telegramIds] = await Promise.all([
     prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId } }),
     prisma.session.findMany({ where: { userId: user.id, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, take: 10 }),
     prisma.telegramIdentity.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
-    categoryModelStatus(ctx),
-    getNotificationSettings(ctx),
   ]);
-  const model = smart.model;
+  // Bagian di bawah khusus pemilik: pengaturan bot, ringkasan, anggota keluarga.
+  const [smart, notif, members, invite] = owner
+    ? await Promise.all([categoryModelStatus(ctx), getNotificationSettings(ctx), listMembers(ctx), activeInvite(ctx)])
+    : [null, null, [], null];
+  const model = smart?.model;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title="Pengaturan" />
@@ -73,6 +78,55 @@ export default async function SettingsPage() {
           </div>
         </div>
       </Card>
+      {owner && (
+        <Card>
+          <CardHeader title="Anggota keluarga" subtitle="Anggota punya akun & dompet sendiri. Rincian pribadi masing-masing tidak saling kelihatan, cuma totalnya." />
+          <div className="space-y-4 p-4 text-sm text-slate-600 sm:p-5">
+            <ul className="divide-y divide-slate-100">
+              {members.map((m) => (
+                <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>
+                    <span className="font-medium text-slate-800">{m.name}</span> <Badge>{m.role === "owner" ? "Pemilik" : "Anggota"}</Badge>
+                    <span className="block text-xs text-slate-500">
+                      {m.email ?? "Belum atur login dashboard"} · {m.telegram ?? "Telegram belum tersambung"}
+                    </span>
+                  </span>
+                  {!m.isSelf && m.role !== "owner" && (
+                    <ActionForm action={removeMemberAction} submitLabel="Keluarkan" submitVariant="secondary" submitSize="sm">
+                      <input type="hidden" name="userId" value={m.userId} />
+                    </ActionForm>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {invite && (
+              <p>
+                Ada kode undangan aktif untuk <b>{invite.label}</b> sampai {formatDateTime(invite.expiresAt)}. Bikin kode baru akan membatalkan kode lama.
+              </p>
+            )}
+            <ActionForm action={createInviteAction} submitLabel="Bikin kode undangan" submitSize="sm" className="space-y-2">
+              <label className="label" htmlFor="inviteLabel">
+                Panggilan anggota (untuk nama dompet pribadinya)
+              </label>
+              <input id="inviteLabel" name="label" className="input" defaultValue="Istri" maxLength={30} />
+              <p className="text-xs text-slate-500">
+                Kode berlaku 48 jam, sekali pakai. Anggota cukup kirim kode itu ke bot Kasku di Telegram-nya. Dompet Dapur (bersama) dan dompet pribadinya
+                dibuat otomatis. Kode juga bisa dibuat lewat bot dengan /undang.
+              </p>
+            </ActionForm>
+          </div>
+        </Card>
+      )}
+      {!owner && (
+        <Card>
+          <CardHeader title="Akun keluarga" />
+          <p className="p-4 text-sm text-slate-600 sm:p-5">
+            Kamu anggota keluarga di ruang keuangan ini. Rincian dompet pribadimu cuma kelihatan buat kamu; pasangan cuma lihat totalnya. Dompet Dapur
+            kelihatan berdua. Pengaturan bot, usaha, hutang, investasi, dan impor mutasi diatur oleh pemilik.
+          </p>
+        </Card>
+      )}
+      {owner && notif && (
       <Card>
         <CardHeader title="Ringkasan & peringatan" subtitle="Dikirim ke Telegram. Tidak ada yang dikirim pukul 21.00–07.00." />
         <div className="p-4 text-sm sm:p-5">
@@ -117,6 +171,8 @@ export default async function SettingsPage() {
           </ActionForm>
         </div>
       </Card>
+      )}
+      {owner && smart && (
       <Card>
         <CardHeader title="Bot pintar" />
         <div className="space-y-4 p-4 text-sm text-slate-600 sm:p-5">
@@ -172,6 +228,7 @@ export default async function SettingsPage() {
           </div>
         </div>
       </Card>
+      )}
       <Card>
         <CardHeader title="Bot Telegram" />
         <div className="space-y-3 p-4 text-sm text-slate-600 sm:p-5">

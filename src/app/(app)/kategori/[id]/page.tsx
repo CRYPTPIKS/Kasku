@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { categoryUsage, listCategories } from "@/server/services/categories";
 import { loadBusinesses } from "@/server/services/reports";
 import { CategoryForm } from "@/components/categories/category-form";
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Ubah kategori" };
 
 export default async function EditCategoryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const all = await listCategories(ctx, { includeArchived: true });
   const c = all.find((x) => x.id === id);
   if (!c) notFound();
@@ -47,6 +47,8 @@ export default async function EditCategoryPage({ params }: { params: Promise<{ i
             color: c.color ?? "",
             businessId: c.businessId ?? "",
             keywords: c.keywords.join(", "),
+            dapur: c.dapur,
+            ownerOnly: c.ownerOnly,
           }}
         />
       </Card>

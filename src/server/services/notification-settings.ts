@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { AppError } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
+import { requireOwner } from "../access";
 import { writeAudit } from "../audit";
 
 export const notificationSettingsSchema = z.object({
@@ -17,10 +18,12 @@ export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
 const SELECT = { dailySummaryEnabled: true, weeklySummaryEnabled: true, spikeAlertEnabled: true, spikeThresholdPct: true, spikeMinAmount: true } as const;
 
 export async function getNotificationSettings(ctx: ServiceContext): Promise<NotificationSettings> {
+  requireOwner(ctx);
   return prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId }, select: SELECT });
 }
 
 export async function updateNotificationSettings(ctx: ServiceContext, raw: unknown): Promise<NotificationSettings> {
+  requireOwner(ctx);
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah pengaturan.", "forbidden");
   const input = notificationSettingsSchema.parse(raw);
   return prisma.$transaction(async (tx) => {

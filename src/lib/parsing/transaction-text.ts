@@ -45,8 +45,22 @@ export interface ParserContext {
   categories: ParserCategory[];
   /** Kebiasaan: merchant/kata kunci ternormalisasi -> kategori. */
   merchantRules?: { merchantKey: string; categoryId: string }[];
+  /**
+   * Penebak kategori dari model (opsional). Bila tidak ada, kategori hanya
+   * dari kebiasaan merchant + kata kunci seperti sebelumnya.
+   */
+  predict?: (text: string, kind: "income" | "expense") => CategoryGuess[];
   now?: Date;
 }
+
+export interface CategoryGuess {
+  id: string;
+  /** Keyakinan 0..1. */
+  p: number;
+}
+
+/** Tebakan model dipakai langsung bila keyakinannya minimal segini. */
+export const MODEL_CONFIDENT = 0.6;
 
 export type MissingField = "amount" | "fromAccount" | "toAccount" | "category" | "counterparty";
 
@@ -69,6 +83,10 @@ export interface ParsedTransaction {
     unitLabel: string | null;
     pricePerUnit: number | null;
   } | null;
+  /** Tebakan kategori dari model (maks. 3, paling yakin dulu). Kosong bila model tidak aktif. */
+  categorySuggestions: CategoryGuess[];
+  /** Asal kategori terpilih. */
+  categorySource: "rule" | "model" | "keyword" | null;
   missing: MissingField[];
   /** Satu pertanyaan singkat jika ada data penting yang kurang. */
   question: string | null;
@@ -104,6 +122,13 @@ export function hasWord(text: string, word: string) {
 // ---------------------------------------------------------------------------
 // Deteksi niat
 // ---------------------------------------------------------------------------
+
+/** Satuan barang belanja: angka di depannya adalah jumlah barang, bukan nominal. */
+const QTY_WORDS = [
+  "kg", "kilo", "kilogram", "gram", "gr", "ons", "liter", "ltr", "ml", "pcs", "pc", "pack", "pak", "bungkus", "bks", "buah", "biji",
+  "botol", "btl", "dus", "kardus", "kotak", "box", "tabung", "butir", "porsi", "gelas", "cup", "lusin", "sachet", "renteng", "ikat",
+  "karung", "sak", "lembar", "potong", "mangkok", "piring", "kali", "orang", "tiket",
+];
 
 const UNIT_WORDS = ["lot", "lembar", "saham", "gram", "gr", "unit", "koin", "coin", "btc", "eth", "sol", "usdt"];
 const ASSET_WORDS = ["emas", "saham", "reksa dana", "reksadana", "rd", "kripto", "crypto", "btc", "eth", "obligasi", "sbn", "ori", "sukuk", "deposito"];
@@ -192,11 +217,14 @@ export function suggestCategory(
   categories: ParserCategory[],
   merchantRules: ParserContext["merchantRules"] = [],
 ): string | null {
+  return categoryByRule(text, kind, categories, merchantRules) ?? categoryByKeyword(text, kind, categories);
+}
+
+/** Kebiasaan pengguna (merchant yang pernah dikonfirmasi). */
+function categoryByRule(text: string, kind: "income" | "expense", categories: ParserCategory[], merchantRules: ParserContext["merchantRules"] = []): string | null {
   const t = normalizeText(text);
   if (!t) return null;
-  // 1) Kebiasaan pengguna (merchant yang pernah dikonfirmasi).
-  const candidates = categories.filter((c) => c.kind === kind);
-  const ids = new Set(candidates.map((c) => c.id));
+  const ids = new Set(categories.filter((c) => c.kind === kind).map((c) => c.id));
   let best: { id: string; score: number } | null = null;
   for (const r of merchantRules) {
     if (!ids.has(r.categoryId) || !r.merchantKey) continue;
@@ -205,8 +233,15 @@ export function suggestCategory(
       if (!best || score > best.score) best = { id: r.categoryId, score };
     }
   }
-  if (best) return best.id;
-  // 2) Kata kunci kategori & nama kategori.
+  return best?.id ?? null;
+}
+
+/** Kata kunci kategori & nama kategori (yang terpanjang menang). */
+function categoryByKeyword(text: string, kind: "income" | "expense", categories: ParserCategory[]): string | null {
+  const t = normalizeText(text);
+  if (!t) return null;
+  const candidates = categories.filter((c) => c.kind === kind);
+  let best: { id: string; score: number } | null = null;
   for (const c of candidates) {
     const terms = [...c.keywords, c.name].map((k) => normalizeText(k)).filter(Boolean);
     for (const k of terms) {
@@ -236,9 +271,25 @@ function detectDate(t: string, now: Date): Date {
 const INTENT_WORDS =
   /^(keluar|bayar|beli|belanja|jajan|pengeluaran|expense|masuk|terima|dapat|dapet|pemasukan|income|setor|setoran|nyetor|transfer|tf|trf|pindah|pindahkan|mutasi|topup|top up|isi saldo|piutang|hutang|utang|pinjamkan|pinjemin|minjemin|pinjam|minjam|ngutang|jual)\s+/i;
 
-const FILLER = /\b(sebesar|senilai|seharga|total|sejumlah|rp|untuk|buat|kemarin lusa|kemarin|tadi|hari ini)\b/gi;
+const FILLER = /\b(sebesar|senilai|seharga|harganya|total|sejumlah|rp|untuk|buat|kemarin lusa|kemarin|tadi|hari ini)\b/gi;
+/** Kata pembuka obrolan yang tidak perlu masuk keterangan. */
+const LEAD_FILLER = /^(gua|gue|gw|aku|saya|ane|terus|trus|lalu|kemudian|abis|habis|barusan|tadi|sama|dan|plus)\s+/i;
 
-export function parseTransactionText(input: string, ctx: ParserContext): ParsedTransaction {
+export interface ParseOptions {
+  /** Niat bila pesan tidak menyebut kata kerja (bawaan: pengeluaran). */
+  defaultIntent?: ParsedIntent;
+}
+
+/** Nominal "jelas": ada satuan/Rp atau ≥ 1.000 (bukan "2" dari "2 roti"). */
+function isStrongAmount(m: AmountMatch) {
+  return m.hasUnit || m.hasCurrency || m.value >= 1000;
+}
+
+function isQtyCount(text: string, m: AmountMatch) {
+  return !m.hasUnit && new RegExp(`^\\s*(${QTY_WORDS.join("|")})(?![\\p{L}])`, "iu").test(text.slice(m.end));
+}
+
+export function parseTransactionText(input: string, ctx: ParserContext, opts: ParseOptions = {}): ParsedTransaction {
   const now = ctx.now ?? new Date();
   const raw = input.trim().replace(/\s+/g, " ");
   const t = raw.toLowerCase();
@@ -297,8 +348,11 @@ export function parseTransactionText(input: string, ctx: ParserContext): ParsedT
     }
     for (const m of [unitsM, priceM]) if (m) used.add(m);
   } else {
+    const candidates: AmountMatch[] = [];
+    const prices: AmountMatch[] = [];
     for (const m of amounts) {
-      if (isUnitCount(m) || isDayNumber(m) || isPrice(m)) {
+      if (isPrice(m)) prices.push(m);
+      if (isUnitCount(m) || isDayNumber(m) || isPrice(m) || isQtyCount(raw, m)) {
         used.add(m);
         continue;
       }
@@ -307,10 +361,13 @@ export function parseTransactionText(input: string, ctx: ParserContext): ParsedT
         used.add(m);
         continue;
       }
-      if (amount === null) {
-        amount = m.value;
-        used.add(m);
-      }
+      candidates.push(m);
+    }
+    // "beli 2 roti 10rb": utamakan nominal yang jelas daripada angka kecil polos.
+    const pick = candidates.find(isStrongAmount) ?? candidates[0] ?? prices.find((m) => !isDayNumber(m));
+    if (pick) {
+      amount = pick.value;
+      used.add(pick);
     }
     if (installment) {
       const day = amounts.find(isDayNumber);
@@ -320,7 +377,7 @@ export function parseTransactionText(input: string, ctx: ParserContext): ParsedT
 
   // Jika tidak ada kata kerja tetapi ada nominal -> anggap pengeluaran (paling umum),
   // namun tetap draf sehingga pengguna bisa mengoreksi.
-  if (!intent && amount !== null) intent = "expense";
+  if (!intent && amount !== null) intent = opts.defaultIntent ?? "expense";
 
   // Rekening
   const hits = findAccounts(t, ctx.accounts);
@@ -379,31 +436,47 @@ export function parseTransactionText(input: string, ctx: ParserContext): ParsedT
     .replace(/[,;]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  // Teks untuk model: keterangan sebelum dipangkas (konteks seperti "gym" tetap ada).
+  const modelText = description;
+  for (let i = 0; i < 4 && LEAD_FILLER.test(description); i++) description = description.replace(LEAD_FILLER, "");
+  if (intent === "expense") {
+    // "gym beli susu" -> "susu": kata setelah kata kerja beli/bayar adalah barangnya.
+    const mid = /^.*\s(?:beli|beliin|bayar|bayarin)\s+(\S.*)$/i.exec(description);
+    if (mid?.[1]) description = mid[1];
+  }
   if (intent === "debt_payment" || intent === "debt_receivable" || intent === "debt_payable") {
     description = description.replace(/^(hutang|utang|piutang)\b\s*/i, "").replace(/\b(ke|dari|sama|kepada)\s*$/i, "").trim();
   }
   description = description.charAt(0).toUpperCase() + description.slice(1);
 
-  // Kategori
+  // Kategori: kebiasaan merchant -> kata kunci -> model (bila yakin). Model hanya mengisi yang belum terjawab.
   let categoryId: string | null = null;
+  let categorySource: ParsedTransaction["categorySource"] = null;
+  let categorySuggestions: CategoryGuess[] = [];
   if (intent === "expense" || intent === "income" || intent === "investment_income") {
     const kind = intent === "expense" ? "expense" : "income";
-    categoryId = suggestCategory(`${description} ${raw}`, kind, ctx.categories, ctx.merchantRules);
+    const catText = `${description} ${raw}`;
+    categoryId = categoryByRule(catText, kind, ctx.categories, ctx.merchantRules);
+    if (categoryId) categorySource = "rule";
+    if (!categoryId) {
+      categoryId = categoryByKeyword(catText, kind, ctx.categories);
+      if (categoryId) categorySource = "keyword";
+    }
+    if (ctx.predict) {
+      try {
+        categorySuggestions = ctx.predict(modelText || catText, kind).slice(0, 3);
+      } catch {
+        categorySuggestions = [];
+      }
+      const top = categorySuggestions[0];
+      if (!categoryId && top && top.p >= MODEL_CONFIDENT) {
+        categoryId = top.id;
+        categorySource = "model";
+      }
+    }
   }
 
-  // Data yang kurang + satu pertanyaan
-  const missing: MissingField[] = [];
-  if (amount === null) missing.push("amount");
-  if (intent === "transfer") {
-    if (!fromAccountId) missing.push("fromAccount");
-    if (!toAccountId) missing.push("toAccount");
-  } else if (intent === "expense" || intent === "investment_buy") {
-    if (!fromAccountId) missing.push("fromAccount");
-  } else if (intent === "income" || intent === "investment_sell" || intent === "investment_income") {
-    if (!toAccountId) missing.push("toAccount");
-  }
-  if ((intent === "expense" || intent === "income") && !categoryId) missing.push("category");
-  if ((intent === "debt_receivable" || intent === "debt_payable" || intent === "debt_payment") && !counterparty) missing.push("counterparty");
+  const missing = missingFields({ intent, amount, fromAccountId, toAccountId, categoryId, counterparty });
 
   return {
     intent,
@@ -417,9 +490,107 @@ export function parseTransactionText(input: string, ctx: ParserContext): ParsedT
     debtDirection,
     installment,
     investment,
+    categorySuggestions,
+    categorySource,
     missing,
     question: questionFor(missing, intent),
   };
+}
+
+function missingFields(p: Pick<ParsedTransaction, "intent" | "amount" | "fromAccountId" | "toAccountId" | "categoryId" | "counterparty">): MissingField[] {
+  const { intent, amount, fromAccountId, toAccountId, categoryId, counterparty } = p;
+  const missing: MissingField[] = [];
+  if (amount === null) missing.push("amount");
+  if (intent === "transfer") {
+    if (!fromAccountId) missing.push("fromAccount");
+    if (!toAccountId) missing.push("toAccount");
+  } else if (intent === "expense" || intent === "investment_buy") {
+    if (!fromAccountId) missing.push("fromAccount");
+  } else if (intent === "income" || intent === "investment_sell" || intent === "investment_income") {
+    if (!toAccountId) missing.push("toAccount");
+  }
+  if ((intent === "expense" || intent === "income") && !categoryId) missing.push("category");
+  if ((intent === "debt_receivable" || intent === "debt_payable" || intent === "debt_payment") && !counterparty) missing.push("counterparty");
+  return missing;
+}
+
+// ---------------------------------------------------------------------------
+// Satu pesan, banyak transaksi
+// ---------------------------------------------------------------------------
+
+/** Pemisah antar-transaksi: baris baru, ";", koma (bukan desimal), dan kata sambung. */
+const SEPARATOR_RE = /\s*(?:\n|;|(?<!\d),|,(?!\d)|\s(?:terus|trus|lalu|kemudian|sama|dan|plus|abis itu|habis itu|setelah itu|sesudah itu)(?=\s))\s*/giu;
+const LEAD_CONNECTOR = /^(?:terus|trus|lalu|kemudian|sama|dan|plus|abis itu|habis itu|setelah itu|sesudah itu)\s+/i;
+export const MAX_SPLIT = 10;
+
+/**
+ * Pecah pesan berisi beberapa belanjaan ("beli susu 20rb, terus telur 28rb")
+ * menjadi beberapa transaksi pemasukan/pengeluaran. Mengembalikan null bila
+ * pesan cukup diproses sebagai satu transaksi (hanya satu nominal, atau
+ * berisi transfer/hutang/investasi).
+ */
+export function splitTransactions(input: string, ctx: ParserContext): ParsedTransaction[] | null {
+  const text = input.trim();
+  const whole = detectIntent(normalizeText(text)).intent;
+  if (whole && whole !== "income" && whole !== "expense") return null;
+  const strong = findAmounts(text).filter((m) => isStrongAmount(m) && !isQtyCount(text, m));
+  if (strong.length < 2) return null;
+
+  // Potong per pemisah, lalu gabungkan potongan tanpa nominal ke potongan berikutnya.
+  const ranges: [number, number][] = [];
+  let pos = 0;
+  for (const m of text.matchAll(SEPARATOR_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > pos) ranges.push([pos, idx]);
+    pos = idx + m[0].length;
+  }
+  if (pos < text.length) ranges.push([pos, text.length]);
+  const hasMoney = ([s, e]: [number, number]) => strong.some((m) => m.start >= s && m.end <= e);
+  const merged: [number, number][] = [];
+  let carry: number | null = null;
+  for (const r of ranges) {
+    const start: number = carry ?? r[0];
+    if (!hasMoney(r)) {
+      carry = start;
+      continue;
+    }
+    carry = null;
+    merged.push([start, r[1]]);
+  }
+  if (carry !== null && merged.length) merged[merged.length - 1]![1] = text.length;
+  if (merged.length < 2 || merged.length > MAX_SPLIT) return null;
+  // Satu potongan berisi dua nominal (mis. "susu 20rb telur 28rb") -> biarkan apa adanya.
+  if (merged.some(([s, e]) => strong.filter((m) => m.start >= s && m.end <= e).length > 1)) return null;
+
+  const now = ctx.now ?? new Date();
+  const occurredAt = detectDate(text.toLowerCase(), now);
+  const out: ParsedTransaction[] = [];
+  let lastIntent: ParsedIntent = whole ?? "expense";
+  for (const [s, e] of merged) {
+    const chunk = text.slice(s, e).replace(LEAD_CONNECTOR, "").trim();
+    const own = detectIntent(normalizeText(chunk)).intent;
+    if (own && own !== "income" && own !== "expense") return null;
+    const p = parseTransactionText(chunk, ctx, { defaultIntent: own ?? lastIntent });
+    if (p.intent !== "income" && p.intent !== "expense") return null;
+    if (own) lastIntent = own;
+    out.push({ ...p, occurredAt });
+  }
+
+  // Rekening disebut sekali untuk semua ("..., semua pakai cash").
+  const accountOf = (p: ParsedTransaction) => (p.intent === "expense" ? p.fromAccountId : p.toAccountId);
+  const named = [...new Set(out.map(accountOf).filter((x): x is string => Boolean(x)))];
+  if (named.length === 1) {
+    for (const p of out) {
+      if (accountOf(p)) continue;
+      if (p.intent === "expense") p.fromAccountId = named[0]!;
+      else p.toAccountId = named[0]!;
+    }
+  }
+  for (const p of out) {
+    p.missing = missingFields(p);
+    p.question = questionFor(p.missing, p.intent);
+  }
+  return out;
 }
 
 export function questionFor(missing: MissingField[], intent: ParsedIntent | null): string | null {

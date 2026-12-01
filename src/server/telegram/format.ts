@@ -85,6 +85,7 @@ Kirim pesan seperti:
 • <code>transfer 500rb dari BCA ke GoPay</code>
 • <code>kemarin bensin 50rb gopay</code>
 • <code>setor 2jt ke BRI</code>
+• <code>beli susu 20rb, terus telur 28rb pakai cash</code> (beberapa sekaligus)
 
 Hutang, piutang, investasi:
 • <code>pinjam 2jt dari Budi ke BCA cicilan 500rb tiap tanggal 10</code>

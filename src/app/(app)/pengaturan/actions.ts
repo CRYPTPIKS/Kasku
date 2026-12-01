@@ -1,6 +1,8 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
+import { retrainCategoryModel, setSmartCategoryEnabled } from "@/server/services/category-model";
 import { requireUser } from "@/server/auth/current";
 import { changePassword } from "@/server/auth/change-password";
 import { SESSION_COOKIE } from "@/server/auth/session";
@@ -16,4 +18,25 @@ export async function changePasswordAction(_prev: ActionState, fd: FormData): Pr
     await changePassword(user.id, current, next, token);
     return { ok: true, message: "Kata sandi diperbarui. Sesi di perangkat lain sudah dikeluarkan." };
   });
+}
+
+export async function setSmartCategoryAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const enabled = fd.get("enabled") === "1";
+  const res = await runAction(async () => {
+    await setSmartCategoryEnabled(ctx, enabled);
+    return { ok: true, message: enabled ? "Bot pintar dinyalakan." : "Bot pintar dimatikan. Bot kembali memakai kata kunci saja." };
+  });
+  revalidatePath("/pengaturan");
+  return res;
+}
+
+export async function retrainCategoryModelAction(): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const res = await runAction(async () => {
+    const r = await retrainCategoryModel(ctx);
+    return { ok: true, message: `Model dilatih ulang dari ${r.examples.toLocaleString("id-ID")} contoh dalam ${r.trainMs} ms.` };
+  });
+  revalidatePath("/pengaturan");
+  return res;
 }

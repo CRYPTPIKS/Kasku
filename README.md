@@ -245,6 +245,7 @@ untuk mencoba alur tanpa OCR sungguhan.
 | `TESSERACT_LANGS`, `TESSERACT_CACHE_DIR`, `TESSERACT_LANG_PATH` | – | Bahasa OCR (`ind+eng`), cache data bahasa, atau sumber data bahasa offline. |
 | `RECEIPT_WORKER_CONCURRENCY` | – | Jumlah struk yang dibaca bersamaan, default 1. |
 | `REMINDER_INTERVAL_MINUTES` | – | Jarak antar pengecekan pengingat di worker, default 15. |
+| `CATEGORY_MODEL_CRON` | – | Jadwal (cron, WIB) latih ulang model penebak kategori di worker, default `0 2 * * *`. |
 
 Nilai rahasia tidak pernah dicetak ke log.
 

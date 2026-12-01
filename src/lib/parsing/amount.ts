@@ -18,6 +18,9 @@ const UNIT_MULTIPLIERS: Record<string, number> = {
   rb: 1e3,
   rbu: 1e3,
   ribu: 1e3,
+  ribuan: 1e3,
+  rebu: 1e3,
+  rban: 1e3,
   k: 1e3,
   jt: 1e6,
   juta: 1e6,
@@ -29,7 +32,7 @@ const UNIT_MULTIPLIERS: Record<string, number> = {
 };
 
 // Urutan: yang lebih panjang dulu agar "juta" tidak terbaca "j".
-const UNIT_PATTERN = "ribu|rbu|rb|k|juta|jt|miliar|milyar|m|triliun|t";
+const UNIT_PATTERN = "ribuan|ribu|rebu|rban|rbu|rb|k|juta|jt|miliar|milyar|m|triliun|t";
 
 export interface AmountMatch {
   value: number;
@@ -46,6 +49,24 @@ const TOKEN_RE = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(rp\.?\s*)?(\d+(?:[.,]\d+)*)(?:\s*(${UNIT_PATTERN}))?(?:\s*,-)?(?![\p{L}\p{N}])`,
   "giu",
 );
+
+/**
+ * Bahasa gaul nominal: "ceban" = 10rb, "goceng" = 5rb, dst. Boleh diawali
+ * jumlah ("2 ceban" = 20rb).
+ */
+const SLANG: Record<string, number> = {
+  cepek: 100,
+  gopek: 500,
+  seceng: 1e3,
+  noceng: 2e3,
+  goceng: 5e3,
+  ceban: 1e4,
+  goban: 5e4,
+  gocap: 5e4,
+  cepban: 1e5,
+  sejuta: 1e6,
+};
+const SLANG_RE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(\d{1,3})\s*)?(${Object.keys(SLANG).join("|")})(?![\p{L}\p{N}])`, "giu");
 
 /** Ubah string angka dengan pemisah Indonesia/Inggris menjadi number. null jika tidak valid. */
 export function normalizeNumber(input: string, hasUnit: boolean): number | null {
@@ -124,6 +145,17 @@ export function findAmounts(text: string): AmountMatch[] {
       hasCurrency: Boolean(currency),
     });
   }
+
+  for (const m of text.matchAll(SLANG_RE)) {
+    if (m.index === undefined) continue;
+    const count = m[1] ? Number(m[1]) : 1;
+    // Angka di depan slang sudah terbaca sebagai nominal biasa -> ganti.
+    const start = m.index;
+    const end = start + m[0].length;
+    for (let i = raw.length - 1; i >= 0; i--) if (raw[i]!.start >= start && raw[i]!.end <= end) raw.splice(i, 1);
+    raw.push({ value: roundMoney(count * SLANG[m[2]!.toLowerCase()]!), raw: m[0], start, end, hasUnit: true, hasCurrency: false });
+  }
+  raw.sort((a, b) => a.start - b.start);
 
   // Gabungkan "1jt 500rb" -> 1.500.000
   const merged: AmountMatch[] = [];

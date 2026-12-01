@@ -11,10 +11,12 @@ import { logger } from "../server/logger";
 import { RECEIPT_QUEUE, redisConnection } from "../server/queue/receipts";
 
 const REMINDER_QUEUE = "reminders";
+const CATEGORY_MODEL_QUEUE = "category-model";
 import { processReceipt, setReceiptNotifier } from "../server/receipts/service";
 import { getReceiptProvider } from "../server/receipts/providers";
 import { telegramReceiptNotifier } from "../server/telegram/receipt-notifier";
 import { prisma } from "../server/db";
+import { trainAllCategoryModels } from "../server/services/category-model";
 
 async function main() {
   const connection = redisConnection();
@@ -48,11 +50,31 @@ async function main() {
     { connection, concurrency: 1 },
   );
   reminderWorker.on("failed", (_job, err) => logger.error("Job pengingat gagal", { err }));
+  // Latih ulang model penebak kategori tiap malam (bawaan 02.00 WIB).
+  const modelQueue = new Queue(CATEGORY_MODEL_QUEUE, { connection });
+  await modelQueue.upsertJobScheduler(
+    "nightly",
+    { pattern: process.env.CATEGORY_MODEL_CRON ?? "0 2 * * *", tz: "Asia/Jakarta" },
+    { name: "train", opts: { removeOnComplete: 30, removeOnFail: 30 } },
+  );
+  const modelWorker = new Worker(
+    CATEGORY_MODEL_QUEUE,
+    async () => {
+      const results = await trainAllCategoryModels();
+      logger.info("Model kategori dilatih ulang", {
+        households: results.length,
+        results: results.map((r) => ({ examples: r.examples, userExamples: r.userExamples, accuracy: r.accuracy, trainMs: r.trainMs, sizeBytes: r.sizeBytes })),
+      });
+      return results.length;
+    },
+    { connection, concurrency: 1 },
+  );
+  modelWorker.on("failed", (_job, err) => logger.error("Job latih model kategori gagal", { err }));
   logger.info("Worker struk berjalan", { provider: provider.name });
 
   const shutdown = async () => {
     logger.info("Menghentikan worker…");
-    await Promise.all([worker.close(), reminderWorker.close(), reminderQueue.close()]);
+    await Promise.all([worker.close(), reminderWorker.close(), reminderQueue.close(), modelWorker.close(), modelQueue.close()]);
     await prisma.$disconnect();
     process.exit(0);
   };

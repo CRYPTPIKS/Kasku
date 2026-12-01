@@ -148,7 +148,7 @@ Perintah berguna:
 
 ```bash
 docker compose logs -f app                 # log aplikasi
-docker compose pull && docker compose up -d   # update (lihat "Update tanpa build" di bawah)
+./scripts/update.sh                        # update aman (lihat "Update tanpa build" di bawah)
 docker compose exec -it app npm run user:create -- --email kamu@contoh.com --reset   # reset kata sandi
 ```
 
@@ -167,13 +167,30 @@ punya izin `read:packages` (buat di https://github.com/settings/tokens/new?scope
 docker login ghcr.io -u USERNAME_GITHUB   # tempel token saat diminta password
 ```
 
-Setelah itu, update:
+Setelah itu, update dengan script aman:
 
 ```bash
-git pull                                   # ambil docker-compose.yml/Caddyfile terbaru
-docker compose --profile polling pull      # unduh image baru
-docker compose --profile polling up -d     # jalankan ulang (migrasi otomatis)
-docker image prune -f                      # buang image lama
+./scripts/update.sh
+```
+
+Script ini:
+
+1. backup database dulu ke `backups/kasku-preupdate-*.dump` (5 terakhir disimpan,
+   atur dengan `KEEP_UPDATE_BACKUPS`);
+2. `git pull`, `docker compose --profile polling pull`, lalu `up -d` (migrasi otomatis);
+3. menunggu `/api/health` sehat dan worker/bot berstatus jalan (maks 180 detik, `HEALTH_TIMEOUT`);
+4. kalau gagal, otomatis kembali ke image sebelumnya (disimpan lokal sebagai
+   `kasku-rollback:latest`) dan menampilkan perintah `./scripts/restore.sh <backup>`
+   untuk memulihkan database bila perlu.
+
+Pakai webhook (tanpa service `bot`)? Jalankan `KASKU_PROFILES= ./scripts/update.sh`.
+Bot Telegram tidak punya akses ke Docker; update selalu dijalankan dari server.
+
+Alias singkat (sekali saja):
+
+```bash
+sed -i '/alias kasku-update=/d' ~/.bashrc
+echo "alias kasku-update='/opt/kasku/scripts/update.sh'" >> ~/.bashrc && source ~/.bashrc
 ```
 
 Mau pin ke versi tertentu? Isi `KASKU_IMAGE=ghcr.io/cryptpiks/kasku:sha-xxxxxxx`

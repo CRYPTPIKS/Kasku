@@ -5,9 +5,11 @@
 import { InlineKeyboard } from "grammy";
 import { currentMonthRange, formatDate, formatMonth, relativePeriodRange } from "@/lib/dates";
 import { formatRupiah } from "@/lib/money";
+import { resolveAnalysisPeriod, type AnalysisPeriod } from "@/lib/analysis-period";
 import { PERIOD_LABELS, type Question, type QuestionPeriod } from "@/lib/parsing/question";
 import { prisma } from "../db";
 import { listAccounts, summarizeBalances } from "../services/accounts";
+import { analyzePeriod } from "../services/analysis";
 import { listBudgetStatus } from "../services/budgets";
 import { businessReport } from "../services/businesses";
 import { findActiveDebtsByCounterparty, nextInstallment } from "../services/debts";
@@ -25,8 +27,11 @@ export async function cmdSaldo(ctx: BotContext) {
   const accounts = await listAccounts(ctx.state.svc);
   if (accounts.length === 0) return reply(ctx, "Belum ada rekening. Tambahkan dulu lewat dashboard.");
   const total = summarizeBalances(accounts);
-  const lines = accounts.map((a) => `• ${esc(a.name)}: <b>${esc(formatRupiah(a.balance))}</b>`);
-  return reply(ctx, `<b>Saldo rekening</b>\n${lines.join("\n")}\n\nTotal bersih: <b>${esc(formatRupiah(total.net))}</b>`);
+  const line = (a: (typeof accounts)[number]) => `• ${esc(a.name)}: <b>${esc(formatRupiah(a.balance))}</b>`;
+  const personal = accounts.filter((a) => !a.businessId).map(line);
+  const business = accounts.filter((a) => a.businessId).map(line);
+  const biz = business.length ? `\n\n<b>Rekening usaha</b> <i>(tidak ikut total)</i>\n${business.join("\n")}` : "";
+  return reply(ctx, `<b>Saldo rekening</b>\n${personal.join("\n")}\n\nTotal bersih: <b>${esc(formatRupiah(total.net))}</b>${biz}`);
 }
 
 export async function cmdRingkasan(ctx: BotContext) {
@@ -153,6 +158,8 @@ export async function answerQuestion(ctx: BotContext, q: Exclude<Question, { kin
       return cmdTransaksi(ctx);
     case "trend":
       return trendAnswer(ctx, q.categoryId);
+    case "analysis":
+      return analysisAnswer(ctx, q.period);
   }
 }
 
@@ -211,6 +218,8 @@ export function notUnderstoodKeyboard() {
 
 export async function handleQuestionCallback(ctx: BotContext, action: string) {
   await ctx.answerCallbackQuery();
+  const ap = ANALYSIS_BUTTONS.find((b) => `an_${b.kind}` === action);
+  if (ap) return analysisAnswer(ctx, { kind: ap.kind });
   switch (action) {
     case "saldo":
       return cmdSaldo(ctx);
@@ -221,4 +230,70 @@ export async function handleQuestionCallback(ctx: BotContext, action: string) {
     default:
       return reply(ctx, HELP_TEXT);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Analisa
+// ---------------------------------------------------------------------------
+
+const ANALYSIS_BUTTONS = [
+  { kind: "week", label: "Minggu ini" },
+  { kind: "last_week", label: "Minggu lalu" },
+  { kind: "month", label: "Bulan ini" },
+  { kind: "last_month", label: "Bulan lalu" },
+] as const;
+
+/** /analisa: pilih periode lewat tombol. callback_data: q:an_<periode>. */
+export async function cmdAnalisa(ctx: BotContext) {
+  const kb = new InlineKeyboard();
+  ANALYSIS_BUTTONS.forEach((b, i) => {
+    kb.text(b.label, `q:an_${b.kind}`);
+    if (i % 2 === 1) kb.row();
+  });
+  return reply(ctx, "Mau analisa periode yang mana?\n<i>Bisa juga ketik: analisa oktober, analisa 3 bulan terakhir</i>", { reply_markup: kb });
+}
+
+function pctChange(cur: number, prev: number) {
+  if (prev <= 0) return "";
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  if (pct === 0) return " (sama)";
+  return pct > 0 ? ` ▲${pct}%` : ` ▼${-pct}%`;
+}
+
+const rp = (n: number) => esc(formatRupiah(Math.round(n)));
+
+export async function analysisAnswer(ctx: BotContext, period: AnalysisPeriod) {
+  const range = resolveAnalysisPeriod(period);
+  const a = await analyzePeriod(ctx.state.svc, range, (n) => formatRupiah(Math.round(n)));
+  const title = `<b>📊 Analisa ${esc(range.label)}</b>`;
+  if (a.empty) return reply(ctx, `${title}\nBelum ada transaksi di periode ini.`);
+  const out: string[] = [title, `<i>Dibanding ${esc(range.prevLabel)}</i>`, ""];
+  out.push(`Masuk: <b>${rp(a.income)}</b>${esc(pctChange(a.income, a.prev.income))}`);
+  out.push(`Keluar: <b>${rp(a.expense)}</b>${esc(pctChange(a.expense, a.prev.expense))}`);
+  const rate = a.savingsRate === null ? "" : ` · nabung ${Math.round(a.savingsRate * 100)}%`;
+  out.push(`Selisih: <b>${rp(a.net)}</b>${rate}`);
+
+  if (a.categories.length) {
+    out.push("", "<b>Kategori terbesar</b>");
+    for (const c of a.categories.slice(0, 5)) {
+      out.push(`${c.spike ? "🔺" : "•"} ${esc(`${c.icon ? `${c.icon} ` : ""}${c.name}`)}: ${rp(c.total)} (${Math.round(c.share * 100)}%)`);
+    }
+  }
+  if (a.biggest.length) {
+    out.push("", "<b>Transaksi terbesar</b>");
+    for (const t of a.biggest) out.push(`• ${esc(formatDate(t.occurredAt))} ${esc(t.label)}: ${rp(t.amount)}`);
+  }
+  const pattern: string[] = [`Rata-rata keluar ${rp(a.dailyAverage)}/hari`];
+  if (a.busiest) pattern.push(range.granularity === "week" ? `paling boros ${esc(a.busiest.label)} (${rp(a.busiest.amount)})` : `paling boros hari ${esc(a.busiest.label)} (rata-rata ${rp(a.busiest.amount)})`);
+  out.push("", "<b>Pola</b>", `• ${pattern.join(", ")}`);
+  if (a.merchants.length) out.push(`• Sering: ${a.merchants.map((m) => `${esc(m.label)} ${m.count}× (${rp(m.total)})`).join(", ")}`);
+
+  if (a.businesses.length) {
+    out.push("", "<b>Usaha</b>");
+    for (const b of a.businesses) out.push(`• ${esc(`${b.icon ? `${b.icon} ` : ""}${b.name}`)}: masuk ${rp(b.income)}, keluar ${rp(b.expense)}, laba <b>${rp(b.profit)}</b>`);
+  }
+  out.push("", "<b>Catatan</b>");
+  if (a.notes.length) for (const n of a.notes) out.push(`• ${esc(n)}`);
+  else out.push("Aman, nggak ada yang perlu dikhawatirin 👍");
+  return reply(ctx, out.join("\n"));
 }

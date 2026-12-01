@@ -103,16 +103,21 @@ export async function getAccount(ctx: ServiceContext, id: string) {
   return account;
 }
 
-/** Total saldo: aset dikurangi kewajiban (saldo kartu kredit negatif = tagihan). */
+/**
+ * Total saldo pribadi: aset dikurangi kewajiban (saldo kartu kredit negatif = tagihan).
+ * Rekening milik usaha (mis. BRI usaha gas) tidak ikut; saldonya di `business`.
+ */
 export function summarizeBalances(accounts: AccountWithBalance[]) {
   let assets = 0;
   let liabilities = 0;
+  let business = 0;
   for (const a of accounts) {
     if (a.isArchived) continue;
-    if (a.balance >= 0) assets += a.balance;
+    if (a.businessId) business += a.balance;
+    else if (a.balance >= 0) assets += a.balance;
     else liabilities += -a.balance;
   }
-  return { assets, liabilities, net: assets - liabilities };
+  return { assets, liabilities, net: assets - liabilities, business };
 }
 
 async function assertUniqueAliases(ctx: ServiceContext, aliases: string[], exceptId?: string) {

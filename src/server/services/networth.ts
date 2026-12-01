@@ -6,6 +6,7 @@ import { getPortfolio } from "./investments";
 /**
  * Kekayaan bersih = saldo rekening positif + nilai investasi + sisa piutang
  *                   − saldo negatif (kartu kredit) − sisa hutang.
+ * Saldo rekening usaha tidak ikut (dipisah dari total pribadi, lihat `summarizeBalances`).
  */
 export async function netWorth(ctx: ServiceContext) {
   const [accounts, portfolio, debts] = await Promise.all([listAccounts(ctx), getPortfolio(ctx), debtSummary(ctx)]);

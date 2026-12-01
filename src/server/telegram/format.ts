@@ -103,6 +103,7 @@ Atau kirim <b>foto struk</b>.
 • <i>sisa anggaran belanja</i>
 • <i>laba usaha bulan ini</i>
 • <i>tren makan</i> atau /tren — dibanding rata-rata 3 bulan
+• <i>analisa bulan lalu</i>, <i>analisa oktober</i>, <i>analisa 3 bulan terakhir</i> atau /analisa
 • <i>hapus yang tadi</i> — hapus catatan terakhir dari bot
 
 Nominal bisa ditulis 75rb, 1,5jt, 2 juta, atau Rp 25.000.
@@ -113,6 +114,7 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /ringkasan — ringkasan bulan ini
 /transaksi — 10 transaksi terakhir
 /anggaran — anggaran bulan ini
+/analisa — analisa keuangan per periode
 /hutang — daftar hutang
 /piutang — daftar piutang
 /investasi — ringkasan investasi

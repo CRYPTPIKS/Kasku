@@ -26,7 +26,7 @@ import { cmdAnggaran, cmdDebts, cmdInvestasi, handleFinanceIntent, handlePending
 import { detectQuestion } from "@/lib/parsing/question";
 import { getCategoryPredictor } from "../services/category-model";
 import { handleMultiCallback, startMulti } from "./multi";
-import { answerQuestion, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
+import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
 export interface BotState {
   svc: ServiceContext;
@@ -534,6 +534,7 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("transaksi", cmdTransaksi);
   bot.command("anggaran", cmdAnggaran);
   bot.command("tren", cmdTren);
+  bot.command(["analisa", "analisis"], cmdAnalisa);
   bot.command("hutang", cmdDebts("payable"));
   bot.command("piutang", cmdDebts("receivable"));
   bot.command("investasi", cmdInvestasi);

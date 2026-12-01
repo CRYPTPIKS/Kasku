@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Receipt } from "@prisma/client";
 import { jakartaParts } from "@/lib/dates";
-import { normalizeText, suggestCategory } from "@/lib/parsing/transaction-text";
+import { MODEL_CONFIDENT, normalizeText, suggestCategory } from "@/lib/parsing/transaction-text";
+import { getCategoryPredictor } from "../services/category-model";
 import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
@@ -218,7 +219,7 @@ export async function createDraftFromReceipt(
     prisma.categoryMerchantRule.findMany({ where: { householdId: ctx.householdId }, select: { merchantKey: true, categoryId: true } }),
   ]);
   const hint = [input.merchant ?? "", ...(input.itemNames ?? [])].join(" ");
-  const categoryId = hint.trim()
+  let categoryId = hint.trim()
     ? suggestCategory(
         hint,
         "expense",
@@ -226,6 +227,11 @@ export async function createDraftFromReceipt(
         rules,
       )
     : null;
+  if (!categoryId && hint.trim()) {
+    // Bot pintar: tebakan model bila kata kunci tidak cocok dan modelnya yakin.
+    const top = (await getCategoryPredictor(ctx))?.(hint, "expense")[0];
+    if (top && top.p >= MODEL_CONFIDENT) categoryId = top.id;
+  }
   // Tanggal struk di masa depan/terlalu lama kemungkinan salah baca -> pakai waktu kirim.
   const now = Date.now();
   const occurredAt =

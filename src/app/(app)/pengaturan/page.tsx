@@ -4,6 +4,9 @@ import { requireUser } from "@/server/auth/current";
 import { prisma } from "@/server/db";
 import { isTelegramConfigured } from "@/server/telegram/config";
 import { PasswordForm } from "@/components/settings/password-form";
+import { ActionForm } from "@/components/ui/action-form";
+import { categoryModelStatus } from "@/server/services/category-model";
+import { retrainCategoryModelAction, setSmartCategoryAction } from "./actions";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: "Pengaturan" };
@@ -11,11 +14,13 @@ export const metadata: Metadata = { title: "Pengaturan" };
 export default async function SettingsPage() {
   const { user, ctx } = await requireUser();
   const telegramReady = isTelegramConfigured();
-  const [household, sessions, telegramIds] = await Promise.all([
+  const [household, sessions, telegramIds, smart] = await Promise.all([
     prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId } }),
     prisma.session.findMany({ where: { userId: user.id, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, take: 10 }),
     prisma.telegramIdentity.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
+    categoryModelStatus(ctx),
   ]);
+  const model = smart.model;
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title="Pengaturan" />
@@ -63,6 +68,61 @@ export default async function SettingsPage() {
                 ))}
               </ul>
             </div>
+          </div>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title="Bot pintar" />
+        <div className="space-y-4 p-4 text-sm text-slate-600 sm:p-5">
+          <p>
+            Status: {smart.enabled ? <Badge tone="green">Aktif</Badge> : <Badge>Mati</Badge>}
+          </p>
+          <p>
+            Saat aktif, bot bisa memecah satu pesan jadi beberapa transaksi (mis. <i>beli susu 20rb, terus telur 28rb</i>) dan menebak kategori
+            memakai model kecil yang belajar dari transaksi Anda sendiri. Model dilatih ulang tiap malam pukul 02.00 di server ini, tanpa layanan
+            AI luar. Saat dimatikan, bot kembali memakai kata kunci kategori saja.
+          </p>
+          {model ? (
+            <dl className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <dt className="text-slate-500">Terakhir dilatih</dt>
+                <dd className="font-medium text-slate-800">{formatDateTime(model.trainedAt)}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Contoh belajar</dt>
+                <dd className="font-medium text-slate-800">
+                  {model.examples.toLocaleString("id-ID")} ({model.userExamples.toLocaleString("id-ID")} dari transaksi Anda)
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Akurasi tebakan</dt>
+                <dd className="font-medium text-slate-800">
+                  {model.accuracy === null
+                    ? "Belum diukur (perlu minimal 20 transaksi)"
+                    : `${Math.round(model.accuracy * 100)}% dari ${model.evaluated} transaksi terbaru`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Ukuran model</dt>
+                <dd className="font-medium text-slate-800">{Math.max(1, Math.round(model.sizeBytes / 1024))} KB</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Lama latihan</dt>
+                <dd className="font-medium text-slate-800">{model.trainMs} ms</dd>
+              </div>
+            </dl>
+          ) : (
+            smart.enabled && <p>Model belum dilatih. Akan dilatih otomatis saat pesan pertama masuk, atau tekan tombol di bawah.</p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <ActionForm action={setSmartCategoryAction} submitLabel={smart.enabled ? "Matikan bot pintar" : "Nyalakan bot pintar"} submitVariant="secondary" submitSize="sm" className="space-y-2">
+              <input type="hidden" name="enabled" value={smart.enabled ? "0" : "1"} />
+            </ActionForm>
+            {smart.enabled && (
+              <ActionForm action={retrainCategoryModelAction} submitLabel="Latih sekarang" pendingLabel="Melatih…" submitVariant="secondary" submitSize="sm" className="space-y-2">
+                <span className="sr-only">Latih ulang model kategori</span>
+              </ActionForm>
+            )}
           </div>
         </div>
       </Card>

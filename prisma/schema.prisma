@@ -29,12 +29,14 @@ enum HouseholdRole {
 }
 
 model Household {
-  id        String   @id @default(cuid())
-  name      String
-  currency  String   @default("IDR")
-  timezone  String   @default("Asia/Jakarta")
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  id                   String   @id @default(cuid())
+  name                 String
+  currency             String   @default("IDR")
+  timezone             String   @default("Asia/Jakarta")
+  // Tebak kategori otomatis dengan model kecil (bisa dimatikan di Pengaturan).
+  smartCategoryEnabled Boolean  @default(true)
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 
   members               HouseholdMember[]
   accounts              Account[]
@@ -50,6 +52,25 @@ model Household {
   auditLogs             AuditLog[]
   categoryMerchantRules CategoryMerchantRule[]
   businesses            Business[]
+  categoryModel         CategoryModel?
+}
+
+// Model penebak kategori hasil latihan (lihat src/lib/ml). Satu per rumah tangga,
+// dilatih ulang tiap malam dari bekal awal + transaksi tersimpan.
+model CategoryModel {
+  householdId  String   @id
+  data         Json
+  trainedAt    DateTime @db.Timestamptz(3)
+  // Jumlah contoh: total dan dari transaksi pengguna.
+  examples     Int
+  userExamples Int
+  // Akurasi pada transaksi terbaru yang tidak ikut dilatih (null bila data belum cukup).
+  accuracy     Float?
+  evaluated    Int      @default(0)
+  sizeBytes    Int      @default(0)
+  trainMs      Int      @default(0)
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 }
 
 model User {

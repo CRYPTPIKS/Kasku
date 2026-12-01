@@ -1,7 +1,7 @@
 import type { Bot, Context } from "grammy";
 import { formatRupiah } from "@/lib/money";
 import { findAmounts, parseAmount } from "@/lib/parsing/amount";
-import { merchantKey, parseTransactionText, suggestCategory } from "@/lib/parsing/transaction-text";
+import { merchantKey, parseTransactionText, splitTransactions, suggestCategory } from "@/lib/parsing/transaction-text";
 import { prisma } from "../db";
 import type { ServiceContext } from "../context";
 import { toErrorPayload } from "../errors";
@@ -24,6 +24,8 @@ import { choiceKeyboard, draftKeyboard, esc, HELP_TEXT, isUndoable, savedKeyboar
 import { resolveIdentity } from "./identity";
 import { cmdAnggaran, cmdDebts, cmdInvestasi, handleFinanceIntent, handlePendingCallback, notifyBudgetAfterSave } from "./finance-handlers";
 import { detectQuestion } from "@/lib/parsing/question";
+import { getCategoryPredictor } from "../services/category-model";
+import { handleMultiCallback, startMulti } from "./multi";
 import { answerQuestion, cmdRingkasan, cmdSaldo, cmdTransaksi, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
 export interface BotState {
@@ -61,7 +63,7 @@ async function reply(ctx: BotContext, text: string, extra: Record<string, unknow
   return ctx.reply(text, { ...HTML, ...extra });
 }
 
-async function showTransaction(ctx: BotContext, t: TransactionWithRelations, note?: string, edit = false) {
+export async function showTransaction(ctx: BotContext, t: TransactionWithRelations, note?: string, edit = false) {
   const text = (note ? `${note}\n\n` : "") + transactionSummary(t);
   const reply_markup = t.status === "draft" ? draftKeyboard(t) : savedKeyboard(t);
   if (edit && ctx.callbackQuery?.message) {
@@ -75,13 +77,13 @@ async function showTransaction(ctx: BotContext, t: TransactionWithRelations, not
   await ctx.reply(text, { ...HTML, reply_markup });
 }
 
-async function patchTransaction(svc: ServiceContext, id: string, patch: Partial<TransactionInput>) {
+export async function patchTransaction(svc: ServiceContext, id: string, patch: Partial<TransactionInput>) {
   const t = await getTransaction(svc, id);
   return updateTransaction(svc, id, toInput(t, patch));
 }
 
 /** Pelajari kebiasaan: keterangan/merchant -> kategori. */
-async function learnCategory(svc: ServiceContext, t: TransactionWithRelations) {
+export async function learnCategory(svc: ServiceContext, t: TransactionWithRelations) {
   const key = merchantKey(t.merchant || t.description || "");
   if (!key || !t.categoryId || key.length < 3) return;
   await prisma.categoryMerchantRule.upsert({
@@ -111,13 +113,35 @@ async function categoryChoices(svc: ServiceContext, kind: "income" | "expense") 
   return (await listCategories(svc, { kind })).map((c) => ({ id: c.id, label: `${c.icon ?? ""} ${c.name}`.trim() }));
 }
 
-async function askMissing(ctx: BotContext, t: TransactionWithRelations, edit = false) {
+/** Maksimal 3 tebakan model yang ditaruh paling atas (bertanda ⭐). */
+const MAX_STARRED = 3;
+const MIN_STAR_P = 0.1;
+
+/** Pilihan kategori untuk transaksi; tebakan model (bila aktif) di urutan teratas. */
+async function categoryChoicesFor(svc: ServiceContext, t: TransactionWithRelations) {
+  const kind = t.type === "expense" ? "expense" : "income";
+  const all = await categoryChoices(svc, kind);
+  const text = [t.description, t.merchant].filter(Boolean).join(" ");
+  if (!text) return all;
+  const predictor = await getCategoryPredictor(svc);
+  if (!predictor) return all;
+  const starred = predictor(text, kind)
+    .filter((g) => g.p >= MIN_STAR_P)
+    .slice(0, MAX_STARRED)
+    .map((g) => all.find((c) => c.id === g.id))
+    .filter((c): c is { id: string; label: string } => Boolean(c));
+  if (!starred.length) return all;
+  const ids = new Set(starred.map((c) => c.id));
+  return [...starred.map((c) => ({ id: c.id, label: `⭐ ${c.label}` })), ...all.filter((c) => !ids.has(c.id))];
+}
+
+export async function askMissing(ctx: BotContext, t: TransactionWithRelations, edit = false) {
   const m = missingQuestion(t);
   if (!m) return false;
   const text = `${transactionSummary(t)}\n\n<b>${esc(m.question)}</b>`;
   const kb =
     m.pick === "cat"
-      ? choiceKeyboard(await categoryChoices(ctx.state.svc, t.type === "expense" ? "expense" : "income"), "setc", t.id, 2)
+      ? choiceKeyboard(await categoryChoicesFor(ctx.state.svc, t), "setc", t.id, 2)
       : choiceKeyboard(await accountChoices(ctx.state.svc), m.pick === "from" ? "setf" : "sett", t.id);
   if (edit && ctx.callbackQuery?.message) {
     try {
@@ -236,14 +260,15 @@ async function offerUndoLast(ctx: BotContext) {
 async function handleText(ctx: BotContext) {
   const text = ctx.message?.text?.trim() ?? "";
   if (!text || text.startsWith("/")) return;
-  if (text.length > 500) return reply(ctx, "Pesan terlalu panjang. Kirim satu transaksi per pesan.");
+  if (text.length > 500) return reply(ctx, "Pesan terlalu panjang. Maksimal 500 huruf per pesan.");
   if (await handleAwaitingInput(ctx, text)) return;
 
   const svc = ctx.state.svc;
-  const [accounts, categories, rules] = await Promise.all([
+  const [accounts, categories, rules, predictor] = await Promise.all([
     listAccounts(svc),
     listCategories(svc),
     prisma.categoryMerchantRule.findMany({ where: { householdId: svc.householdId }, select: { merchantKey: true, categoryId: true } }),
+    getCategoryPredictor(svc),
   ]);
   const question = detectQuestion(text, {
     accounts: accounts.map((a) => ({ id: a.id, name: a.name, aliases: a.aliases })),
@@ -255,11 +280,21 @@ async function handleText(ctx: BotContext) {
     return answerQuestion(ctx, question);
   }
 
-  const parsed = parseTransactionText(text, {
+  const parserCtx = {
     accounts: accounts.map((a) => ({ id: a.id, name: a.name, aliases: a.aliases })),
     categories: categories.map((c) => ({ id: c.id, name: c.name, kind: c.kind, keywords: c.keywords })),
     merchantRules: rules,
-  });
+    predict: predictor ?? undefined,
+  };
+  // Bot pintar aktif: satu pesan bisa berisi beberapa transaksi.
+  if (predictor) {
+    const parts = splitTransactions(text, parserCtx);
+    if (parts) {
+      await setAwaiting(ctx.state.telegramUserId, null);
+      return startMulti(ctx, parts);
+    }
+  }
+  const parsed = parseTransactionText(text, parserCtx);
 
   if (!parsed.intent) {
     return reply(
@@ -343,6 +378,7 @@ async function handleCallback(ctx: BotContext) {
   const [prefix, action, id, arg] = data.split(":");
   if (prefix === "pa" && action && id) return handlePendingCallback(ctx, action, id, arg);
   if (prefix === "q" && action) return handleQuestionCallback(ctx, action);
+  if (prefix === "mt" && action && id) return handleMultiCallback(ctx, action, id, arg);
   if (prefix !== "tx" || !action || !id) return ctx.answerCallbackQuery();
   const svc = ctx.state.svc;
 
@@ -383,11 +419,10 @@ async function handleCallback(ctx: BotContext) {
       }
       case "cat": {
         const t = await getTransaction(svc, id);
-        const kind = t.type === "expense" ? "expense" : "income";
         await ctx.answerCallbackQuery();
         return ctx.editMessageText(`${transactionSummary(t)}\n\n<b>Pilih kategori:</b>`, {
           ...HTML,
-          reply_markup: choiceKeyboard(await categoryChoices(svc, kind), "setc", id, 2),
+          reply_markup: choiceKeyboard(await categoryChoicesFor(svc, t), "setc", id, 2),
         });
       }
       case "acc": {

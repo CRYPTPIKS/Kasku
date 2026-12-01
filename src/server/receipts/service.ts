@@ -13,7 +13,7 @@ import { writeAudit } from "../audit";
 import { listAccounts } from "../services/accounts";
 import { listCategories } from "../services/categories";
 import { createTransaction, getTransaction, type TransactionWithRelations } from "../services/transactions";
-import { walletForExpense } from "../services/family";
+import { myPersonalWallet } from "../services/family";
 import { getReceiptProvider, type ReceiptExtractionOutput } from "./providers";
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
@@ -261,7 +261,7 @@ export async function createDraftFromReceipt(
         note: extractionNote(input.extraction),
         categoryId,
         fromAccountId:
-          guessAccount(input.paymentMethod ?? null, input.rawText ?? null, accounts) ?? (await walletForExpense(ctx, hint, categoryId)),
+          guessAccount(input.paymentMethod ?? null, input.rawText ?? null, accounts) ?? (await myPersonalWallet(ctx))?.id ?? null,
       },
       { source: receipt.telegramChatId ? "telegram_receipt" : "web", tx },
     );

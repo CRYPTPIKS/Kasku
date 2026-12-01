@@ -110,7 +110,8 @@ export function CategoryForm({
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="dapur" className="mt-0.5" defaultChecked={initial.dapur ?? false} />
           <span>
-            <b>Uang Dapur</b>: pengeluaran anggota keluarga di kategori ini otomatis diambil dari dompet Dapur.
+            <b>Dapur</b>: pengeluaran di kategori ini otomatis ditandai belanja Dapur (bersama), siapa pun yang bayar. Uangnya tetap dari
+            rekening yang dipakai; totalnya kelihatan berdua dan masuk anggaran Dapur.
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm">

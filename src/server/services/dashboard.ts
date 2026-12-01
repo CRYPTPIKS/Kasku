@@ -4,6 +4,7 @@ import { prisma } from "../db";
 import type { ServiceContext } from "../context";
 import { isOwner, transactionVisibleWhere } from "../access";
 import { familySummary } from "./family";
+import { dapurSummary } from "./dapur";
 import { listAccounts, summarizeBalances } from "./accounts";
 import { periodTotals, totalsByCategory } from "./reports";
 import { listTransactions } from "./transactions";
@@ -16,7 +17,7 @@ export async function getDashboard(ctx: ServiceContext, now = new Date()) {
   const prev = previousMonth(month.year, month.month);
   const prevRange = monthRange(prev.year, prev.month);
 
-  const [accounts, totals, prevTotals, byCategory, recent, drafts, receipts, budgets, dues, worth, family] = await Promise.all([
+  const [accounts, totals, prevTotals, byCategory, recent, drafts, receipts, budgets, dues, worth, family, dapur] = await Promise.all([
     listAccounts(ctx),
     periodTotals(ctx, month.start, month.end),
     periodTotals(ctx, prevRange.start, prevRange.end),
@@ -33,6 +34,7 @@ export async function getDashboard(ctx: ServiceContext, now = new Date()) {
     isOwner(ctx) ? upcomingDebtDues(ctx, 14, now) : Promise.resolve([]),
     netWorth(ctx),
     familySummary(ctx, now),
+    dapurSummary(ctx, { now, limit: 0 }),
   ]);
 
   return {
@@ -49,6 +51,7 @@ export async function getDashboard(ctx: ServiceContext, now = new Date()) {
     dues: dues.slice(0, 5),
     worth,
     family,
+    dapur,
     isOwner: isOwner(ctx),
   };
 }

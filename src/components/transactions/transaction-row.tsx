@@ -34,6 +34,7 @@ export function TransactionRow({ t }: { t: TransactionWithRelations }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate font-medium text-slate-900">{transactionTitle(t)}</p>
+          {t.type === "expense" && t.dapur && <Badge tone="amber">🍳 Dapur</Badge>}
           {t.status === "draft" && <Badge tone="amber">Draf</Badge>}
           {t.deletedAt && <Badge tone="red">Dihapus</Badge>}
         </div>

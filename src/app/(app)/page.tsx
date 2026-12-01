@@ -8,6 +8,7 @@ import { LinkButton } from "@/components/ui/button";
 import { Card, CardHeader, EmptyState } from "@/components/ui/card";
 import { Money } from "@/components/ui/money";
 import { ProgressBar } from "@/components/ui/progress";
+import { DapurCard } from "@/components/dapur/dapur-card";
 import { formatRupiah } from "@/lib/money";
 
 export default async function DashboardPage() {
@@ -155,15 +156,16 @@ export default async function DashboardPage() {
             </ul>
           )}
         </Card>
+        {(d.family.wallets.length > 0 || d.family.partners.length > 0 || d.dapur.count > 0 || d.dapur.budget !== null) && <DapurCard d={d.dapur} />}
         {(d.family.wallets.length > 0 || d.family.partners.length > 0) && (
           <Card>
-            <CardHeader title="Dompet keluarga" subtitle="Dapur kelihatan berdua; pasangan cuma totalnya" />
+            <CardHeader title="Dompet keluarga" subtitle="Pasangan cuma kelihatan totalnya" />
             <dl className="space-y-1 px-4 py-4 text-sm sm:px-5">
               {d.family.wallets.map((w) => (
                 <div key={w.id} className="flex justify-between gap-2">
                   <dt>
                     <Link href={`/rekening/${w.id}`} className="text-slate-600 hover:underline">
-                      {w.walletKind === "dapur" ? "🍳" : "👛"} {w.name}
+                      👛 {w.name}
                     </Link>
                   </dt>
                   <dd className="font-semibold">

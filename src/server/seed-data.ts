@@ -4,7 +4,7 @@ export interface SeedCategory {
   icon: string;
   color: string;
   keywords: string[];
-  /** Pengeluaran anggota keluarga di kategori ini diambil dari dompet Dapur. */
+  /** Pengeluaran di kategori ini otomatis ditandai belanja Dapur (bersama). */
   dapur?: boolean;
 }
 

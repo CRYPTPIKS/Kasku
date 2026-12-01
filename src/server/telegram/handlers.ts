@@ -28,7 +28,7 @@ import { getCategoryPredictor } from "../services/category-model";
 import { handleMultiCallback, startMulti } from "./multi";
 import { handleStatementDocument, isStatementDocument } from "./statement";
 import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./recurring";
-import { cmdAkun, cmdDompet, cmdUndang, handleWalletCallback, handleWalletText, joinWithInvite, walletForExpense } from "./family";
+import { cmdAkun, cmdDapur, cmdDompet, cmdUndang, expenseDefaults, handleWalletCallback, handleWalletText, joinWithInvite } from "./family";
 import { INVITE_CODE_RE } from "../services/family";
 import { categoryVisibleWhere } from "../access";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
@@ -311,11 +311,13 @@ async function handleText(ctx: BotContext) {
     const parts = splitTransactions(text, parserCtx);
     if (parts) {
       await setAwaiting(ctx.state.telegramUserId, null);
-      // Anggota keluarga: pengeluaran tanpa rekening masuk Dapur/Pribadi sesuai kategori.
+      // Anggota keluarga: pengeluaran tanpa rekening dari dompet pribadinya; "dapur"/"pribadi" = tanda manual.
+      const withDapur = [];
       for (const p of parts) {
-        if (p.intent === "expense" && !p.fromAccountId) p.fromAccountId = await walletForExpense(svc, `${p.description ?? ""} ${text}`, p.categoryId);
+        if (p.intent !== "expense") withDapur.push({ ...p, dapur: null });
+        else withDapur.push({ ...p, ...(await expenseDefaults(svc, `${p.description ?? ""}`, p.fromAccountId)) });
       }
-      return startMulti(ctx, parts);
+      return startMulti(ctx, withDapur);
     }
   }
   const parsed = parseTransactionText(text, parserCtx);
@@ -335,10 +337,10 @@ async function handleText(ctx: BotContext) {
     return handleFinanceIntent(ctx, parsed, text);
   }
 
-  if (parsed.intent === "expense" && !parsed.fromAccountId) {
-    // Anggota keluarga: otomatis dari dompet Dapur/Pribadi (bisa diganti lewat tombol rekening).
-    parsed.fromAccountId = await walletForExpense(svc, text, parsed.categoryId);
-  }
+  // Anggota keluarga: rekening kosong → dompet pribadinya. Tanda Dapur ikut kategori,
+  // kecuali disebut "dapur"/"pribadi" (bisa diganti lewat tombol 🍳).
+  let dapur: boolean | null = null;
+  if (parsed.intent === "expense") ({ fromAccountId: parsed.fromAccountId, dapur } = await expenseDefaults(svc, text, parsed.fromAccountId));
   const t = await createTransaction(
     svc,
     {
@@ -350,6 +352,7 @@ async function handleText(ctx: BotContext) {
       categoryId: parsed.categoryId,
       fromAccountId: parsed.fromAccountId,
       toAccountId: parsed.toAccountId,
+      dapur,
     },
     { source: "telegram_text" },
   );
@@ -487,6 +490,13 @@ async function handleCallback(ctx: BotContext) {
         if (await askMissing(ctx, t, true)) return;
         return showTransaction(ctx, t, undefined, true);
       }
+      case "dpr": {
+        // Ganti tanda Dapur (pilihan manual mengalahkan kategori).
+        const t = await getTransaction(svc, id);
+        const saved = await patchTransaction(svc, id, { dapur: !t.dapur });
+        await ctx.answerCallbackQuery({ text: saved.dapur ? "Ditandai Dapur 🍳" : "Bukan Dapur" });
+        return showTransaction(ctx, saved, undefined, true);
+      }
       case "setc": {
         if (!arg) return ctx.answerCallbackQuery();
         const t = await patchTransaction(svc, id, { categoryId: arg, splits: [] });
@@ -589,6 +599,7 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("piutang", cmdDebts("receivable"));
   bot.command("investasi", cmdInvestasi);
   bot.command("dompet", cmdDompet);
+  bot.command("dapur", cmdDapur);
   bot.command("undang", cmdUndang);
   bot.command("akun", cmdAkun);
   bot.command("batal", async (ctx) => {

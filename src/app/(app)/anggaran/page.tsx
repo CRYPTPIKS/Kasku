@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { currentMonthRange, formatMonth, parseMonthKey, previousMonth } from "@/lib/dates";
+import { DapurCard } from "@/components/dapur/dapur-card";
+import { dapurSummary } from "@/server/services/dapur";
 import { formatPercent } from "@/lib/money";
 import { requireUser } from "@/server/auth/current";
 import { canWrite } from "@/server/context";
@@ -12,7 +14,7 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Money } from "@/components/ui/money";
 import { Stat } from "@/components/ui/stat";
 import { ProgressBar } from "@/components/ui/progress";
-import { deleteBudgetAction, saveBudgetAction } from "./actions";
+import { deleteBudgetAction, saveBudgetAction, saveDapurBudgetAction } from "./actions";
 
 export const metadata: Metadata = { title: "Anggaran" };
 
@@ -25,7 +27,11 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const cur = currentMonthRange();
   const sel = (sp.bulan && parseMonthKey(sp.bulan)) || { year: cur.year, month: cur.month };
-  const [status, categories] = await Promise.all([listBudgetStatus(ctx, sel), listCategories(ctx, { kind: "expense" })]);
+  const [status, categories, dapur] = await Promise.all([
+    listBudgetStatus(ctx, sel),
+    listCategories(ctx, { kind: "expense" }),
+    dapurSummary(ctx, { month: sel, limit: 10 }),
+  ]);
   const writable = canWrite(ctx);
   const prev = previousMonth(sel.year, sel.month);
   const next = nextMonth(sel.year, sel.month);
@@ -47,6 +53,25 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
         </Link>
       </div>
 
+      <DapurCard d={dapur} detailed>
+        {writable && (
+          <details className="mt-3" open={dapur.budget === null}>
+            <summary className="cursor-pointer text-sm font-medium text-brand-700">{dapur.budget === null ? "Atur anggaran Dapur" : "Ubah anggaran Dapur"}</summary>
+            <ActionForm action={saveDapurBudgetAction} submitLabel="Simpan" submitSize="sm" className="mt-2 space-y-2">
+              <input
+                name="amount"
+                className="input"
+                inputMode="decimal"
+                defaultValue={dapur.budget === null ? "" : String(dapur.budget)}
+                placeholder="mis. 4jt (kosongkan untuk hapus)"
+                aria-label="Anggaran Dapur per bulan"
+              />
+              <p className="text-xs text-slate-500">Berlaku tiap bulan, kelihatan berdua. Peringatan ke Telegram kalian berdua di 80% dan 100%.</p>
+            </ActionForm>
+          </details>
+        )}
+      </DapurCard>
+
       {status.items.length > 0 && (
         <Card className="p-4 sm:p-5">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -62,7 +87,7 @@ export default async function BudgetsPage({ searchParams }: { searchParams: Prom
       )}
 
       <Card>
-        <CardHeader title="Per kategori" subtitle="Anggaran kategori induk ikut menghitung sub-kategorinya" />
+        <CardHeader title="Per kategori" subtitle="Anggaranmu sendiri; anggaran kategori induk ikut menghitung sub-kategorinya" />
         {status.items.length === 0 ? (
           <EmptyState icon="🎯" title="Belum ada anggaran" description="Tambahkan batas belanja untuk kategori yang ingin kamu kendalikan, misalnya Makan & Minum." />
         ) : (

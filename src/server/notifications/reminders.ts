@@ -15,6 +15,7 @@ import type { ServiceContext } from "../context";
 import { prisma } from "../db";
 import { logger } from "../logger";
 import { claimBudgetAlerts, type BudgetAlert } from "../services/budgets";
+import { claimDapurAlert, type DapurAlert } from "../services/dapur";
 import { upcomingDebtDues } from "../services/debts";
 import { pruneImportBatches } from "../services/bank-import";
 import { debtsWithActiveRecurring, generateRecurringDrafts, recurringKeyboard, staleRecurringDrafts } from "../services/recurring";
@@ -44,6 +45,29 @@ export function budgetAlertText(a: BudgetAlert) {
     return `🚨 Anggaran <b>${esc(s.name)}</b> sudah terlampaui: ${esc(formatRupiah(s.spent))} dari ${esc(formatRupiah(s.amount))} (${pct}%).`;
   }
   return `⚠️ Anggaran <b>${esc(s.name)}</b> sudah terpakai ${pct}%: ${esc(formatRupiah(s.spent))} dari ${esc(formatRupiah(s.amount))}. Sisa ${esc(formatRupiah(s.remaining))}.`;
+}
+
+export function dapurAlertText(a: DapurAlert) {
+  const s = a.summary;
+  const pct = Math.round(s.ratio * 100);
+  if (a.threshold === 100) {
+    return `🚨 Anggaran <b>Dapur</b> bulan ini sudah terlampaui: ${esc(formatRupiah(s.spent))} dari ${esc(formatRupiah(s.budget ?? 0))} (${pct}%). Rincian: /dapur`;
+  }
+  return `⚠️ Anggaran <b>Dapur</b> sudah terpakai ${pct}%: ${esc(formatRupiah(s.spent))} dari ${esc(formatRupiah(s.budget ?? 0))}. Sisa ${esc(formatRupiah(s.remaining ?? 0))}. Rincian: /dapur`;
+}
+
+/** Kabari semua anggota (kecuali `skipUserId`, yang sudah dibalas langsung oleh bot). */
+export async function queueDapurAlert(householdId: string, a: DapurAlert, now = new Date(), skipUserId: string | null = null) {
+  const members = await prisma.householdMember.findMany({ where: { householdId }, select: { userId: true } });
+  for (const m of members) {
+    if (m.userId === skipUserId) continue;
+    await insertNotification(householdId, m.userId, now, {
+      kind: a.threshold === 100 ? "budget_100" : "budget_80",
+      title: "Anggaran Dapur",
+      body: dapurAlertText(a),
+      dedupeKey: `dapur:${a.monthKey}:${a.threshold}:${m.userId}`,
+    });
+  }
 }
 
 async function insertNotification(
@@ -120,6 +144,9 @@ export async function generateReminders(now = new Date()) {
         dedupeKey: `budget:${a.status.budgetId}:${a.monthKey}:${a.threshold}`,
       });
     }
+    // Anggaran total Dapur (bersama): kabari semua anggota.
+    const dapurAlert = await claimDapurAlert(ctx, now);
+    if (dapurAlert) await queueDapurAlert(h.id, dapurAlert, now);
     // Lonjakan kategori: sekali per kategori per bulan.
     if (h.spikeAlertEnabled) {
       const trends = await categoryTrends(ctx, { now, settings: { pct: h.spikeThresholdPct, minAmount: h.spikeMinAmount } });

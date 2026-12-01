@@ -31,6 +31,8 @@ export interface TransactionFormValues {
   fromAccountId: string;
   toAccountId: string;
   tags: string;
+  /** "" = ikut kategori, "1" = Dapur, "0" = bukan Dapur. */
+  dapur?: "" | "1" | "0";
   status: "draft" | "confirmed";
   splits: { categoryId: string; amount: string; note: string }[];
 }
@@ -234,6 +236,19 @@ export function TransactionForm({
                 </span>
               </div>
               {fe.splits && <p className="text-sm text-red-600">{fe.splits}</p>}
+            </div>
+          )}
+          {type === "expense" && (
+            <div>
+              <label htmlFor="dapur" className="label">
+                🍳 Dapur (belanja bersama)
+              </label>
+              <select id="dapur" name="dapur" className="input" defaultValue={v?.dapur ?? initial.dapur ?? ""}>
+                <option value="">Otomatis, ikut kategori</option>
+                <option value="1">Ya, belanja Dapur (kelihatan berdua)</option>
+                <option value="0">Bukan, pengeluaran pribadi</option>
+              </select>
+              <p className="mt-1 text-xs text-slate-500">Uangnya tetap dari rekening yang dipilih; cuma ikut dihitung di total & anggaran Dapur.</p>
             </div>
           )}
         </div>

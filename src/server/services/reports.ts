@@ -178,6 +178,8 @@ export async function loadLines(ctx: ServiceContext, from: Date, to: Date, opts:
   const unrestricted = ids === null;
   const visibleIds = ids ?? [];
   const ownDrafts = !opts.accountIds && !unrestricted;
+  // Pengeluaran Dapur (pos bersama) ikut laporan semua anggota, siapa pun yang bayar.
+  const sharedDapur = !opts.accountIds && !unrestricted;
   const rows = await prisma.$queryRaw<
     { tid: string; type: string; month: string; amount: Prisma.Decimal; categoryId: string | null; fromBiz: string | null; toBiz: string | null; catBiz: string | null }[]
   >`
@@ -203,6 +205,7 @@ export async function loadLines(ctx: ServiceContext, from: Date, to: Date, opts:
       AND (${unrestricted}
            OR t."fromAccountId" = ANY(${visibleIds}::text[])
            OR t."toAccountId" = ANY(${visibleIds}::text[])
+           OR (${sharedDapur} AND t.dapur AND t.type = 'expense' AND fa."businessId" IS NULL)
            OR (${ownDrafts} AND t."fromAccountId" IS NULL AND t."toAccountId" IS NULL
                AND (t."createdById" = ${ctx.userId} OR (${isAdmin(ctx)} AND t."createdById" IS NULL))))`;
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));

@@ -42,6 +42,8 @@ model Household {
   spikeAlertEnabled    Boolean  @default(true)
   spikeThresholdPct    Int      @default(20)
   spikeMinAmount       Int      @default(100000)
+  // Anggaran total Dapur per bulan (bersama, kelihatan semua anggota). null = belum diatur.
+  dapurBudget          Decimal? @db.Decimal(18, 2)
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 
@@ -64,6 +66,7 @@ model Household {
   importBatches         ImportBatch[]
   importedLines         ImportedLine[]
   invites               HouseholdInvite[]
+  dapurBudgetPeriods    DapurBudgetPeriod[]
 }
 
 // Model penebak kategori hasil latihan (lihat src/lib/ml). Satu per rumah tangga,
@@ -245,7 +248,8 @@ enum AccountKind {
 }
 
 // Dompet = pos/amplop catatan (bukan rekening bank).
-// dapur: dompet bersama (rinci kelihatan semua anggota).
+// dapur: dompet bersama lama (sejak "Dapur jadi label" sudah dilebur & diarsipkan;
+//        Dapur sekarang tanda di transaksi, lihat Transaction.dapur).
 // personal: dompet pribadi anggota (pasangan cuma lihat totalnya).
 enum WalletKind {
   dapur
@@ -344,7 +348,7 @@ model Category {
   keywords    String[]     @default([])
   // Kategori milik usaha (subkategori ikut induknya bila kosong).
   businessId  String?
-  // Pengeluaran anggota di kategori ini masuk dompet Dapur (selain itu ke dompet pribadinya).
+  // Pengeluaran di kategori ini otomatis ditandai Dapur (pos belanja bersama).
   dapur       Boolean      @default(false)
   // Kategori pribadi pemilik: tidak kelihatan ke anggota lain.
   ownerOnly   Boolean      @default(false)
@@ -433,6 +437,11 @@ model Transaction {
   // Dibuat otomatis dari transaksi berulang (draf saat jatuh tempo).
   recurringRuleId   String?
   recurringDueAt    DateTime?         @db.Timestamptz(3)
+  // Pengeluaran Dapur (pos belanja bersama, tanpa saldo): rinciannya kelihatan semua
+  // anggota, uangnya tetap dari rekening asli. `dapur` = nilai efektif (buat query),
+  // `dapurOverride` = pilihan manual (null = ikut tanda Dapur di kategori).
+  dapur             Boolean           @default(false)
+  dapurOverride     Boolean?
   createdById       String?
   updatedById       String?
   deletedAt         DateTime?         @db.Timestamptz(3)
@@ -459,6 +468,7 @@ model Transaction {
 
   @@unique([recurringRuleId, recurringDueAt])
   @@index([householdId, occurredAt])
+  @@index([householdId, dapur, occurredAt])
   @@index([householdId, status])
   @@index([householdId, deletedAt])
   @@index([categoryId])
@@ -618,6 +628,22 @@ model Budget {
   periods   BudgetPeriod[]
 
   @@unique([householdId, ownerUserId, categoryId])
+}
+
+// Penanda peringatan anggaran Dapur (80%/100%) per bulan, supaya tidak dikirim berulang.
+// Nominalnya ada di Household.dapurBudget.
+model DapurBudgetPeriod {
+  id            String    @id @default(cuid())
+  householdId   String
+  // Bulan dalam format YYYY-MM (zona Asia/Jakarta).
+  month         String
+  notified80At  DateTime? @db.Timestamptz(3)
+  notified100At DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([householdId, month])
 }
 
 model BudgetPeriod {

@@ -39,7 +39,7 @@ function summary(items: TransactionWithRelations[], note?: string) {
   items.forEach((t, i) => {
     const kind = mixed ? (t.type === "income" ? "➕ " : "➖ ") : "";
     lines.push(`${i + 1}. ${kind}${esc(t.description || "(tanpa keterangan)")}: <b>${esc(formatRupiah(Number(t.amount)))}</b>`);
-    lines.push(`    ${t.category ? esc(`${t.category.icon ?? ""} ${t.category.name}`.trim()) : "<i>kategori belum dipilih</i>"}`);
+    lines.push(`    ${t.category ? esc(`${t.category.icon ?? ""} ${t.category.name}`.trim()) : "<i>kategori belum dipilih</i>"}${t.type === "expense" && t.dapur ? " · 🍳 Dapur" : ""}`);
   });
   lines.push("");
   const sum = (type: string) => items.filter((t) => t.type === type).reduce((a, t) => a + Number(t.amount), 0);
@@ -63,7 +63,7 @@ function keyboard(pid: string) {
 }
 
 /** Buat draf untuk tiap bagian dan tampilkan ringkasannya. */
-export async function startMulti(ctx: BotContext, parts: ParsedTransaction[]) {
+export async function startMulti(ctx: BotContext, parts: (ParsedTransaction & { dapur?: boolean | null })[]) {
   const svc = ctx.state.svc;
   const items: TransactionWithRelations[] = [];
   for (const p of parts) {
@@ -79,6 +79,7 @@ export async function startMulti(ctx: BotContext, parts: ParsedTransaction[]) {
           categoryId: p.categoryId,
           fromAccountId: p.intent === "expense" ? p.fromAccountId : null,
           toAccountId: p.intent === "income" ? p.toAccountId : null,
+          dapur: p.intent === "expense" ? (p.dapur ?? null) : null,
         },
         { source: "telegram_text" },
       ),

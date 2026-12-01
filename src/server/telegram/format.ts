@@ -3,9 +3,19 @@ import { formatDate } from "@/lib/dates";
 import { formatRupiah } from "@/lib/money";
 import { TRANSACTION_TYPE_LABELS } from "../ledger";
 import type { TransactionWithRelations } from "../services/transactions";
+import type { DapurSummary } from "../services/dapur";
 
 export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Satu baris ringkas Dapur bulan ini (null kalau belum ada belanja & anggaran). */
+export function dapurLine(d: DapurSummary): string | null {
+  if (d.count === 0 && d.budget === null) return null;
+  const base = `🍳 Dapur bulan ini: <b>${esc(formatRupiah(d.spent))}</b>`;
+  if (d.budget === null || d.remaining === null) return `${base}.`;
+  const sisa = d.remaining >= 0 ? `sisa <b>${esc(formatRupiah(d.remaining))}</b>` : `<b>lebih ${esc(formatRupiah(-d.remaining))}</b>`;
+  return `${base} dari ${esc(formatRupiah(d.budget))} (${Math.round(d.ratio * 100)}%), ${sisa}.`;
 }
 
 /** Ringkasan transaksi (HTML) untuk balasan bot. */
@@ -25,6 +35,7 @@ export function transactionSummary(t: TransactionWithRelations): string {
     }
     const acc = t.type === "expense" ? t.fromAccount : t.toAccount ?? t.fromAccount;
     lines.push(`Rekening: ${esc(acc?.name ?? "belum dipilih")}`);
+    if (t.type === "expense" && t.dapur) lines.push("🍳 <b>Dapur</b> (belanja bersama)");
   }
   lines.push(`Tanggal: ${esc(formatDate(t.occurredAt))}`);
   lines.push(t.status === "draft" ? "Status: <i>draf, belum disimpan</i>" : "Status: ✅ tersimpan");
@@ -40,6 +51,7 @@ export function draftKeyboard(t: TransactionWithRelations): InlineKeyboard {
     .row();
   if (t.type !== "transfer") kb.text("Ubah rekening", `tx:acc:${t.id}`);
   if (t.type === "expense") kb.text("Bagi transaksi", `tx:split:${t.id}`);
+  if (t.type === "expense") kb.row().text(t.dapur ? "🍳 Dapur ✓ (ganti ke pribadi)" : "🍳 Tandai Dapur", `tx:dpr:${t.id}`);
   kb.row().text("🗑 Hapus", `tx:del:${t.id}`);
   return kb;
 }
@@ -98,10 +110,10 @@ Transaksi berulang (draf dikirim tiap jatuh tempo):
 • <code>langganan spotify 55rb tiap tgl 12 dari bca</code>
 Atau kirim <b>foto struk</b>.
 
-Dompet keluarga:
-• <code>transfer istri 5jt, dapur 4jt jajan 1jt</code> — pecah ke Dapur & dompet pribadi istri
-• <code>setor dapur 500rb</code> — dari dompet pribadimu ke Dapur
-• Pengeluaran anggota otomatis dari Dapur/Pribadi sesuai kategori; tulis <i>dapur</i> atau <i>pribadi</i> untuk memilih sendiri.
+Keluarga & Dapur:
+• <code>transfer istri 5jt, dapur 4jt jajan 1jt</code> — uang dapur & jajan ke dompet pribadi istri
+• Belanja kategori Dapur (belanja harian, tagihan, dll.) otomatis ditandai 🍳 <b>Dapur</b>: uangnya tetap dari rekening/dompet yang dipakai, totalnya kelihatan berdua. Tulis <i>dapur</i> atau <i>pribadi</i> untuk memilih sendiri.
+• <code>/dapur</code> — belanja Dapur bulan ini & sisa anggarannya; <code>/dapur 4jt</code> — atur anggaran Dapur/bulan
 
 <b>Tanya langsung</b>
 • <i>berapa saldo BCA?</i>
@@ -127,7 +139,8 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /hutang — daftar hutang
 /piutang — daftar piutang
 /investasi — ringkasan investasi
-/dompet — saldo dompet Dapur & pribadi
+/dapur — belanja Dapur bulan ini & sisa anggaran
+/dompet — Dapur, dompet pribadi & total pasangan
 /undang — kode undangan anggota keluarga (pemilik)
 /akun — tautan atur login dashboard
 /batal — batalkan input yang sedang berjalan

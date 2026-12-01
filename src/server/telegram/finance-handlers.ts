@@ -14,7 +14,8 @@ import { prisma } from "../db";
 import type { ServiceContext } from "../context";
 import { AppError, toErrorPayload } from "../errors";
 import { logger } from "../logger";
-import { budgetAlertText } from "../notifications/reminders";
+import { budgetAlertText, dapurAlertText, queueDapurAlert } from "../notifications/reminders";
+import { claimDapurAlert } from "../services/dapur";
 import { listAccounts } from "../services/accounts";
 import { claimBudgetAlerts, listBudgetStatus } from "../services/budgets";
 import { createDebt, findActiveDebtsByCounterparty, listDebts, nextInstallment, recordDebtPayment } from "../services/debts";
@@ -90,11 +91,18 @@ export async function cmdInvestasi(ctx: BotContext) {
   );
 }
 
-/** Setelah pengeluaran disimpan: kabari jika anggaran melewati 80%/100%. */
+/** Setelah pengeluaran disimpan: kabari jika anggaran (termasuk anggaran Dapur bersama) melewati 80%/100%. */
 export async function notifyBudgetAfterSave(ctx: BotContext) {
   try {
-    const alerts = await claimBudgetAlerts(ctx.state.svc);
-    if (alerts.length) await ctx.reply(alerts.map(budgetAlertText).join("\n"), HTML);
+    const svc = ctx.state.svc;
+    const texts = (await claimBudgetAlerts(svc)).map(budgetAlertText);
+    const dapur = await claimDapurAlert(svc);
+    if (dapur) {
+      texts.push(dapurAlertText(dapur));
+      // Pasangan dikabari lewat notifikasi (dikirim worker di luar jam tenang).
+      await queueDapurAlert(svc.householdId, dapur, new Date(), svc.userId);
+    }
+    if (texts.length) await ctx.reply(texts.join("\n"), HTML);
   } catch (err) {
     logger.warn("Cek anggaran gagal", { reason: String(err) });
   }

@@ -1,5 +1,5 @@
 import type { CategoryKind } from "@prisma/client";
-import { prisma } from "../db";
+import { prisma, type Tx } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
 import { writeAudit } from "../audit";
@@ -65,9 +65,25 @@ export async function updateCategory(ctx: ServiceContext, id: string, raw: Categ
   return prisma.$transaction(async (tx) => {
     await assertBusiness(ctx, input.businessId);
     const category = await tx.category.update({ where: { id }, data: input });
+    // Tanda Dapur kategori berubah: transaksi yang ikut kategori (bukan pilihan manual) disesuaikan.
+    if (before.dapur !== category.dapur || before.parentId !== category.parentId) await syncDapurFlags(tx, ctx.householdId);
     await writeAudit(tx, ctx, { entityType: "Category", entityId: id, action: "update", before, after: category });
     return category;
   });
+}
+
+/** Samakan tanda Dapur pengeluaran (yang tidak dipilih manual & tidak dibagi) dengan kategorinya. */
+export async function syncDapurFlags(tx: Tx, householdId: string) {
+  await tx.$executeRaw`
+    UPDATE "Transaction" t
+    SET dapur = (c.dapur OR COALESCE(pc.dapur, false))
+    FROM "Category" c
+    LEFT JOIN "Category" pc ON pc.id = c."parentId"
+    WHERE t."categoryId" = c.id
+      AND t."householdId" = ${householdId}
+      AND t.type = 'expense'
+      AND t."dapurOverride" IS NULL
+      AND t.dapur <> (c.dapur OR COALESCE(pc.dapur, false))`;
 }
 
 export async function setCategoryArchived(ctx: ServiceContext, id: string, archived: boolean) {

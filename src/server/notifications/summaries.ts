@@ -15,8 +15,9 @@ import { listBudgetStatus } from "../services/budgets";
 import { businessOf, loadBusinesses, loadLines, periodTotals, totalsByCategory, type RawLine } from "../services/reports";
 import { categoryTrends, type CategoryTrend } from "../services/trends";
 import { familySummary } from "../services/family";
+import { dapurSummary } from "../services/dapur";
 import { countDrafts } from "../services/transactions";
-import { esc } from "../telegram/format";
+import { dapurLine, esc } from "../telegram/format";
 
 const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
@@ -62,11 +63,16 @@ async function budgetLine(ctx: ServiceContext) {
   return `💼 Anggaran bulan ini terpakai ${Math.round(b.ratio * 100)}%. Sisa <b>${esc(formatRupiah(b.remaining))}</b>${daily}.`;
 }
 
-/** Sisa dompet keluarga (Dapur + dompet pribadi sendiri), null bila belum ada. */
+/** Sisa dompet pribadi sendiri, null bila belum ada. */
 async function walletLine(ctx: ServiceContext) {
   const { wallets } = await familySummary(ctx);
   if (!wallets.length) return null;
   return `👛 Sisa dompet: ${wallets.map((w) => `${esc(w.name)} <b>${esc(formatRupiah(w.balance))}</b>`).join(", ")}.`;
+}
+
+/** Belanja Dapur bulan ini (+ sisa anggarannya), null bila belum ada belanja & anggaran. */
+async function dapurSummaryLine(ctx: ServiceContext, now: Date) {
+  return dapurLine(await dapurSummary(ctx, { now, limit: 0 }));
 }
 
 /** Rekap kemarin, atau null bila kemarin tidak ada transaksi tersimpan. */
@@ -74,12 +80,13 @@ export async function dailySummaryText(ctx: ServiceContext, now = new Date()): P
   const { start, end } = relativePeriodRange("yesterday", now);
   const raw = await loadLines(ctx, start, end);
   if (raw.length === 0) return null;
-  const [totals, cats, biz, drafts, budget] = await Promise.all([
+  const [totals, cats, biz, drafts, budget, dapur] = await Promise.all([
     periodTotals(ctx, start, end),
     totalsByCategory(ctx, "expense", start, end),
     businessLines(ctx, raw),
     countDrafts(ctx),
     budgetLine(ctx),
+    dapurSummaryLine(ctx, now),
   ]);
   const count = new Set(raw.map((l) => l.tid)).size;
   const lines = [
@@ -92,6 +99,7 @@ export async function dailySummaryText(ctx: ServiceContext, now = new Date()): P
   if (top.length) lines.push("", "Terbesar:", ...top.map((c) => `• ${esc(catLabel(c))}: ${esc(formatRupiah(c.total))}`));
   if (biz.length) lines.push("", "Usaha:", ...biz.map((b) => `• ${b}`));
   if (budget) lines.push("", budget);
+  if (dapur) lines.push(budget ? dapur : `\n${dapur}`);
   if (drafts) lines.push("", `📝 Ada ${drafts} draf belum disimpan. Cek /transaksi.`);
   return lines.join("\n");
 }
@@ -128,6 +136,8 @@ export async function weeklySummaryText(ctx: ServiceContext, now = new Date()): 
   if (spikes.length) lines.push("", "🔺 Di atas biasanya (bulan ini):", ...spikes.map((t) => `• ${spikeText(t)}`));
   if (biz.length) lines.push("", "Usaha minggu ini:", ...biz.map((b) => `• ${b}`));
   if (budget) lines.push("", budget);
+  const dapur = await dapurSummaryLine(ctx, now);
+  if (dapur) lines.push(budget ? dapur : `\n${dapur}`);
   const wallets = await walletLine(ctx);
   if (wallets) lines.push("", wallets);
   return lines.join("\n");

@@ -1,9 +1,11 @@
 /**
  * Parser pesan dompet keluarga (murni, tanpa I/O).
  *
- *   "transfer istri 5jt, dapur 4jt jajan 1jt"  → Dapur +4jt, Pribadi istri +1jt
- *   "transfer istri dapur 3jt dari bca"        → Dapur +3jt (sumber BCA)
- *   "setor dapur 500rb"                        → dompet pribadi sendiri → Dapur
+ *   "transfer istri 5jt, dapur 4jt jajan 1jt"  → uang dapur 4jt + uang jajan 1jt
+ *                                                 (dua-duanya masuk dompet pribadi istri)
+ *   "transfer istri dapur 3jt dari bca"        → uang dapur 3jt (sumber BCA)
+ *   "setor dapur 500rb"                        → dikenali, tapi Dapur sudah bukan dompet
+ *                                                 (bot menjelaskan, tidak dicatat)
  */
 import { formatRupiah } from "../money";
 import { findAmounts } from "./amount";
@@ -102,11 +104,11 @@ function fmt(n: number) {
 }
 
 /**
- * Dompet untuk pengeluaran anggota: disebut eksplisit ("dapur"/"pribadi") menang,
- * selain itu ikut kategori (kategori Dapur → Dapur, lainnya → pribadi).
+ * Tanda Dapur yang disebut eksplisit di teks pengeluaran: "dapur" → true,
+ * "pribadi" → false, tidak disebut → null (ikut kategori). Kata "jajan" diabaikan
+ * karena sering jadi keterangan biasa ("jajan bakso").
  */
-export function pickWallet(text: string, categoryIsDapur: boolean | null): WalletTarget {
+export function dapurMention(text: string): boolean | null {
   const explicit = targetOf(text.replace(/\bjajan\b/gi, ""));
-  if (explicit) return explicit;
-  return categoryIsDapur ? "dapur" : "pribadi";
+  return explicit === null ? null : explicit === "dapur";
 }

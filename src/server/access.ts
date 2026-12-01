@@ -4,8 +4,10 @@
  * - Rekening/dompet milik seseorang hanya kelihatan rinci ke pemiliknya.
  *   Dompet bersama (`shared`, mis. Dapur) kelihatan rinci ke semua anggota.
  *   Rekening lama tanpa pemilik (`ownerUserId` null) = milik pemilik/admin household.
- * - Transaksi kelihatan bila salah satu rekeningnya kelihatan (transfer Rafa → Dapur
- *   kelihatan istri, tapi nama rekening asal Rafa disamarkan, lihat `maskAccountName`).
+ * - Transaksi kelihatan bila salah satu rekeningnya kelihatan (transfer Rafa → dompet
+ *   istri kelihatan istri, tapi nama rekening asal Rafa disamarkan, lihat `maskTransaction`).
+ * - Pengeluaran bertanda Dapur (pos belanja bersama) kelihatan rinci ke semua anggota,
+ *   walau dibayar dari rekening pribadi (nama rekeningnya tetap disamarkan).
  * - Fitur "khusus pemilik" (usaha, hutang, investasi, impor mutasi, pengaturan bot,
  *   anggota, backup) hanya untuk peran owner/admin.
  * - Konteks sistem tanpa pengguna (`userId` null, mis. worker) tidak dibatasi.
@@ -50,6 +52,8 @@ export function transactionVisibleWhere(ctx: ServiceContext): Prisma.Transaction
   const or: Prisma.TransactionWhereInput[] = [
     { fromAccount: acc },
     { toAccount: acc },
+    // Pengeluaran Dapur yang sudah tersimpan (bukan dari rekening usaha): rinciannya buat berdua.
+    { dapur: true, type: "expense", status: "confirmed", fromAccount: { businessId: null } },
     // Draf yang rekeningnya belum dipilih: milik pembuatnya.
     { fromAccountId: null, toAccountId: null, createdById: ctx.userId },
   ];

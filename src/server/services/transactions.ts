@@ -30,7 +30,7 @@ export type TransactionWithRelations = Prisma.TransactionGetPayload<{ include: t
 
 /**
  * Samarkan nama rekening pribadi orang lain yang ikut muncul di transaksi yang
- * kelihatan (mis. transfer dari BCA Rafa ke Dapur dilihat istri). Dompet tetap
+ * kelihatan (mis. belanja Dapur dari BCA Rafa dilihat istri). Dompet tetap
  * bernama aslinya (mis. "Pribadi Istri") karena itu bukan rahasia.
  */
 export function maskTransaction<T extends Pick<TransactionWithRelations, "fromAccount" | "toAccount">>(ctx: ServiceContext, t: T): T {
@@ -120,6 +120,27 @@ async function validateRelations(tx: Tx, ctx: ServiceContext, data: TransactionD
   return { debtDirection };
 }
 
+/**
+ * Tanda Dapur efektif: hanya untuk pengeluaran. Pilihan manual menang; kalau
+ * kosong, ikut kategori (kategori/induknya bertanda Dapur, atau semua bagian
+ * pembagiannya kategori Dapur).
+ */
+async function resolveDapur(tx: Tx, ctx: ServiceContext, data: TransactionData) {
+  if (data.type !== "expense") return { dapur: false, dapurOverride: null };
+  if (data.dapur !== null) return { dapur: data.dapur, dapurOverride: data.dapur };
+  const ids = data.splits.length ? data.splits.map((s) => s.categoryId) : [data.categoryId];
+  if (ids.some((id) => !id)) return { dapur: false, dapurOverride: null };
+  const cats = await tx.category.findMany({
+    where: { id: { in: ids as string[] }, householdId: ctx.householdId },
+    select: { id: true, dapur: true, parent: { select: { dapur: true } } },
+  });
+  const isDapur = (id: string) => {
+    const c = cats.find((x) => x.id === id);
+    return Boolean(c && (c.dapur || c.parent?.dapur));
+  };
+  return { dapur: (ids as string[]).every(isDapur), dapurOverride: null };
+}
+
 /** Bangun entri ledger; untuk draf yang belum lengkap kembalikan [] alih-alih error. */
 function ledgerFor(data: TransactionData, debtDirection: "payable" | "receivable" | null, status: TransactionStatus) {
   try {
@@ -166,8 +187,9 @@ async function writeChildren(tx: Tx, ctx: ServiceContext, transactionId: string,
   }
 }
 
-function scalarData(data: TransactionData) {
+function scalarData(data: TransactionData, dapur: { dapur: boolean; dapurOverride: boolean | null }) {
   return {
+    ...dapur,
     type: data.type,
     status: data.status,
     occurredAt: data.occurredAt,
@@ -199,7 +221,7 @@ export async function createTransaction(
         source: opts.source ?? "web",
         createdById: ctx.userId,
         updatedById: ctx.userId,
-        ...scalarData(data),
+        ...scalarData(data, await resolveDapur(tx, ctx, data)),
       },
     });
     await writeChildren(tx, ctx, created.id, data, lines);
@@ -231,7 +253,7 @@ export async function updateTransaction(ctx: ServiceContext, id: string, raw: Tr
     }
     const { debtDirection } = await validateRelations(tx, ctx, data, [before.fromAccountId, before.toAccountId]);
     const lines = ledgerFor(data, debtDirection, data.status);
-    await tx.transaction.update({ where: { id }, data: { ...scalarData(data), updatedById: ctx.userId } });
+    await tx.transaction.update({ where: { id }, data: { ...scalarData(data, await resolveDapur(tx, ctx, data)), updatedById: ctx.userId } });
     await writeChildren(tx, ctx, id, data, lines);
     if (before.debtId) await recomputeDebt(tx, before.debtId);
     const after = await tx.transaction.findUniqueOrThrow({ where: { id }, include: transactionInclude });
@@ -267,6 +289,7 @@ export function toInput(t: TransactionWithRelations, override: Partial<Transacti
     fromAccountId: t.fromAccountId,
     toAccountId: t.toAccountId,
     debtId: t.debtId,
+    dapur: t.dapurOverride,
     tags: t.tags.map((x) => x.tag.name),
     splits: t.splits.map((s) => ({ categoryId: s.categoryId, amount: Number(s.amount), note: s.note })),
     ...override,
@@ -337,6 +360,10 @@ export function buildTransactionWhere(ctx: ServiceContext, raw: TransactionFilte
   if (visible.OR) and.push(visible);
   if (f.categoryId) and.push({ OR: [{ categoryId: f.categoryId }, { splits: { some: { categoryId: f.categoryId } } }] });
   if (f.accountId) and.push({ OR: [{ fromAccountId: f.accountId }, { toAccountId: f.accountId }] });
+  if (f.dapur) {
+    where.dapur = true;
+    where.type = "expense";
+  }
   if (f.tag) and.push({ tags: { some: { tag: { name: f.tag.toLowerCase() } } } });
   if (f.q) {
     const q = f.q;

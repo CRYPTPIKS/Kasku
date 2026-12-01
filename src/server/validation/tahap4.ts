@@ -164,3 +164,17 @@ export const priceInputSchema = z.object({
   asOf: dateTimeSchema.optional(),
 });
 export type PriceInput = z.input<typeof priceInputSchema>;
+
+// ---------------------------------------------------------------------------
+// Anggaran total Dapur (bersama)
+// ---------------------------------------------------------------------------
+
+/** Nominal kosong/0 = hapus anggaran Dapur. */
+export const dapurBudgetInputSchema = z.object({
+  amount: z
+    .union([z.number(), z.string(), z.null()])
+    .optional()
+    .transform((v) => (v === "" || v === null || v === undefined || v === 0 || v === "0" ? null : v))
+    .pipe(positiveAmount.nullable()),
+});
+export type DapurBudgetInput = z.input<typeof dapurBudgetInputSchema>;

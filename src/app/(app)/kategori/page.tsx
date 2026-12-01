@@ -68,7 +68,8 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           </Card>
         ) : (
           <Card className="h-fit p-4 text-sm text-slate-600 sm:p-5">
-            Kategori diatur pemilik. Pengeluaran di kategori bertanda <Badge>Dapur</Badge> otomatis diambil dari dompet Dapur, lainnya dari dompet pribadimu.
+            Kategori diatur pemilik. Pengeluaran di kategori bertanda <Badge>Dapur</Badge> otomatis dihitung belanja Dapur (kelihatan berdua); uangnya
+            tetap dari rekening/dompet yang kamu pakai.
           </Card>
         )}
       </div>

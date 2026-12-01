@@ -158,7 +158,7 @@ export async function deleteRecurringRule(ctx: ServiceContext, id: string) {
 }
 
 export async function listRecurringRules(ctx: ServiceContext) {
-  // Anggota lain cuma lihat yang memakai rekening/dompet yang kelihatan olehnya (mis. kos dari Dapur).
+  // Anggota lain cuma lihat yang memakai rekening/dompet yang kelihatan olehnya (mis. kos dari dompet pribadinya).
   const acc = accountVisibleWhere(ctx);
   return prisma.recurringRule.findMany({
     where: { householdId: ctx.householdId, ...(isOwner(ctx) ? {} : { OR: [{ fromAccount: acc }, { toAccount: acc }] }) },

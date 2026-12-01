@@ -105,6 +105,7 @@ export default async function TransactionDetailPage({
                 fromAccountId: t.fromAccountId ?? "",
                 toAccountId: t.toAccountId ?? "",
                 tags: t.tags.map((x) => x.tag.name).join(", "),
+                dapur: t.dapurOverride === null ? "" : t.dapurOverride ? "1" : "0",
                 status: t.status,
                 splits: t.splits.map((s) => ({ categoryId: s.categoryId ?? "", amount: formatNumber(Number(s.amount)), note: s.note ?? "" })),
               }}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseWalletText, pickWallet } from "@/lib/parsing/wallet-text";
+import { parseWalletText, dapurMention } from "@/lib/parsing/wallet-text";
+import { dapurAlertThreshold, dapurBudgetStatus } from "@/lib/dapur";
 import { accountVisibleWhere, canSeeAccount, categoryVisibleWhere, isOwner, transactionVisibleWhere } from "@/server/access";
 import type { ServiceContext } from "@/server/context";
 
@@ -57,17 +58,42 @@ describe("parseWalletText: transfer gajian dipecah", () => {
   });
 });
 
-describe("pickWallet: pengeluaran anggota", () => {
-  it("ikut kategori", () => {
-    expect(pickWallet("sayur 25rb", true)).toBe("dapur");
-    expect(pickWallet("skincare 120rb", false)).toBe("pribadi");
-    expect(pickWallet("sesuatu 10rb", null)).toBe("pribadi");
+describe("dapurMention: tanda Dapur manual di teks", () => {
+  it("tidak disebut → ikut kategori (null)", () => {
+    expect(dapurMention("sayur 25rb")).toBeNull();
+    // "jajan" bukan penanda (itu jenis pengeluaran).
+    expect(dapurMention("jajan bakso 20rb")).toBeNull();
   });
   it("kata dapur/pribadi menang", () => {
-    expect(pickWallet("skincare 120rb dapur", false)).toBe("dapur");
-    expect(pickWallet("sayur 25rb pribadi", true)).toBe("pribadi");
-    // "jajan" bukan penanda dompet (itu jenis pengeluaran).
-    expect(pickWallet("jajan bakso 20rb", true)).toBe("dapur");
+    expect(dapurMention("skincare 120rb dapur")).toBe(true);
+    expect(dapurMention("sayur 25rb pribadi")).toBe(false);
+    expect(dapurMention("bumbu dapur 15rb")).toBe(true);
+  });
+});
+
+describe("status anggaran Dapur", () => {
+  it("tanpa anggaran", () => {
+    expect(dapurBudgetStatus({ spent: 100_000, budget: null, daysLeft: 10 })).toMatchObject({ level: "none", remaining: null, ratio: 0 });
+    expect(dapurBudgetStatus({ spent: 100_000, budget: 0, daysLeft: 10 }).budget).toBeNull();
+  });
+  it("sisa, level & jatah per hari", () => {
+    expect(dapurBudgetStatus({ spent: 1_000_000, budget: 4_000_000, daysLeft: 10 })).toEqual({
+      budget: 4_000_000,
+      spent: 1_000_000,
+      remaining: 3_000_000,
+      ratio: 0.25,
+      level: "ok",
+      dailyAllowance: 300_000,
+    });
+    expect(dapurBudgetStatus({ spent: 3_200_000, budget: 4_000_000, daysLeft: 0 })).toMatchObject({ level: "warn", dailyAllowance: 0 });
+    expect(dapurBudgetStatus({ spent: 4_500_000, budget: 4_000_000, daysLeft: 5 })).toMatchObject({ level: "over", remaining: -500_000, dailyAllowance: 0 });
+  });
+  it("peringatan cuma sekali per ambang", () => {
+    expect(dapurAlertThreshold("warn", { at80: false, at100: false })).toBe(80);
+    expect(dapurAlertThreshold("warn", { at80: true, at100: false })).toBeNull();
+    expect(dapurAlertThreshold("over", { at80: true, at100: false })).toBe(100);
+    expect(dapurAlertThreshold("over", { at80: true, at100: true })).toBeNull();
+    expect(dapurAlertThreshold("ok", { at80: false, at100: false })).toBeNull();
   });
 });
 

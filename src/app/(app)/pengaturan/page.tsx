@@ -110,8 +110,8 @@ export default async function SettingsPage() {
               </label>
               <input id="inviteLabel" name="label" className="input" defaultValue="Istri" maxLength={30} />
               <p className="text-xs text-slate-500">
-                Kode berlaku 48 jam, sekali pakai. Anggota cukup kirim kode itu ke bot Kasku di Telegram-nya. Dompet Dapur (bersama) dan dompet pribadinya
-                dibuat otomatis. Kode juga bisa dibuat lewat bot dengan /undang.
+                Kode berlaku 48 jam, sekali pakai. Anggota cukup kirim kode itu ke bot Kasku di Telegram-nya. Dompet pribadinya dibuat otomatis, dan belanja
+                kategori Dapur dari kalian berdua masuk hitungan Dapur bersama. Kode juga bisa dibuat lewat bot dengan /undang.
               </p>
             </ActionForm>
           </div>
@@ -121,8 +121,8 @@ export default async function SettingsPage() {
         <Card>
           <CardHeader title="Akun keluarga" />
           <p className="p-4 text-sm text-slate-600 sm:p-5">
-            Kamu anggota keluarga di ruang keuangan ini. Rincian dompet pribadimu cuma kelihatan buat kamu; pasangan cuma lihat totalnya. Dompet Dapur
-            kelihatan berdua. Pengaturan bot, usaha, hutang, investasi, dan impor mutasi diatur oleh pemilik.
+            Kamu anggota keluarga di ruang keuangan ini. Rincian dompet pribadimu cuma kelihatan buat kamu; pasangan cuma lihat totalnya. Belanja Dapur
+            (total, rincian & anggarannya) kelihatan berdua. Pengaturan bot, usaha, hutang, investasi, dan impor mutasi diatur oleh pemilik.
           </p>
         </Card>
       )}

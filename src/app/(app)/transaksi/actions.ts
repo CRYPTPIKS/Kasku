@@ -41,6 +41,7 @@ function parseForm(formData: FormData): TransactionInput {
     fromAccountId: get("fromAccountId"),
     toAccountId: get("toAccountId"),
     tags: get("tags"),
+    dapur: get("dapur") ?? "",
     splits,
   };
 }

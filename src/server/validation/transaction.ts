@@ -32,6 +32,15 @@ export const transactionInputSchema = z.object({
   fromAccountId: optionalId,
   toAccountId: optionalId,
   debtId: optionalId,
+  // Tanda Dapur: true/false = pilihan manual, null/kosong = ikut kategori.
+  dapur: z.preprocess((v) => {
+    if (v === undefined || v === null || v === "" || v === "auto") return null;
+    if (v === true || v === "1" || v === "true" || v === "on") return true;
+    if (v === false || v === "0" || v === "false") return false;
+    return v;
+  }, z.boolean().nullable())
+    .optional()
+    .transform((v) => v ?? null),
   tags: z
     .union([z.array(z.string()), z.string()])
     .optional()
@@ -59,6 +68,8 @@ export const transactionFilterSchema = z.object({
   status: z.enum(["draft", "confirmed"]).optional(),
   type: z.enum(TRANSACTION_TYPES).optional(),
   deleted: z.enum(["only", "include"]).optional(),
+  // "1" = cuma pengeluaran Dapur.
+  dapur: z.enum(["1"]).optional().catch(undefined),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(25),
 });

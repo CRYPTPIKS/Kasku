@@ -34,7 +34,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     listCategories(ctx),
     listAccounts(ctx, { includeArchived: true }),
   ]);
-  const hasFilter = Boolean(sp.q || sp.from || sp.to || sp.categoryId || sp.accountId || sp.tag || sp.status || sp.type || sp.deleted);
+  const hasFilter = Boolean(sp.q || sp.from || sp.to || sp.categoryId || sp.accountId || sp.tag || sp.status || sp.type || sp.deleted || sp.dapur);
 
   return (
     <div>
@@ -93,6 +93,10 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
             <option value="draft">Draf</option>
           </select>
           <input name="tag" defaultValue={sp.tag} placeholder="Tag" className="input" aria-label="Tag" />
+          <select name="dapur" defaultValue={sp.dapur ?? ""} className="input" aria-label="Dapur">
+            <option value="">Semua pengeluaran</option>
+            <option value="1">🍳 Belanja Dapur saja</option>
+          </select>
           {isAdmin(ctx) && (
             <select name="deleted" defaultValue={sp.deleted ?? ""} className="input" aria-label="Transaksi terhapus">
               <option value="">Sembunyikan yang dihapus</option>

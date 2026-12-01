@@ -4,15 +4,17 @@
  * - Pemilik (Rafa) membuat kode undangan; calon anggota (istri) mengirim kode itu
  *   ke bot Telegram yang sama → akun baru langsung masuk household sebagai `member`,
  *   lalu dapat tautan sekali pakai untuk mengatur email & kata sandi dashboard.
- * - Dompet = pos/amplop catatan (Account kind `wallet`), bukan rekening bank:
- *   "Dapur" (bersama, rinci kelihatan semua) dan "Pribadi <nama>" (cuma pemiliknya).
+ * - Dompet pribadi = pos/amplop catatan (Account kind `wallet`), bukan rekening bank:
+ *   "Pribadi <nama>" (rinciannya cuma kelihatan pemiliknya).
+ * - Dapur BUKAN dompet lagi, tapi label pengeluaran bersama tanpa saldo (lihat
+ *   services/dapur.ts). Uang dapur dari Rafa cukup ditransfer ke dompet pribadi istri.
  * - Pasangan saling lihat TOTAL saja (saldo gabungan & pengeluaran bulan ini),
  *   lihat `familySummary`.
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { HouseholdRole, Prisma } from "@prisma/client";
 import { currentMonthRange } from "@/lib/dates";
-import { pickWallet, type WalletPart } from "@/lib/parsing/wallet-text";
+import { dapurMention, type WalletPart } from "@/lib/parsing/wallet-text";
 import { prisma, type Tx } from "../db";
 import { AppError, notFound } from "../errors";
 import type { ServiceContext } from "../context";
@@ -96,7 +98,7 @@ export async function activeInvite(ctx: ServiceContext) {
   });
 }
 
-/** Keluarkan anggota: akses dashboard & bot dicabut; dompet Dapur tetap ada. */
+/** Keluarkan anggota: akses dashboard & bot dicabut; dompet pribadinya diarsipkan. */
 export async function removeMember(ctx: ServiceContext, userId: string) {
   requireOwner(ctx);
   if (userId === ctx.userId) throw new AppError("Tidak bisa mengeluarkan diri sendiri.");
@@ -124,21 +126,13 @@ export interface TelegramJoinInfo {
   firstName: string | null;
 }
 
-/** Pastikan dompet Dapur (bersama) dan dompet pribadi anggota ada. */
+/** Pastikan dompet pribadi anggota ada (Dapur bukan dompet lagi, jadi tidak dibuat). */
 export async function ensureFamilyWallets(tx: Tx, householdId: string, userId: string, label: string) {
   await ensureAccountTypes(householdId, tx);
   const type = await tx.accountType.findUniqueOrThrow({ where: { householdId_kind: { householdId, kind: "wallet" } } });
   const aliasFree = async (alias: string) => !(await tx.account.findFirst({ where: { householdId, aliases: { has: alias } }, select: { id: true } }));
   const nameFree = async (name: string) => !(await tx.account.findFirst({ where: { householdId, name }, select: { id: true } }));
 
-  let dapur = await tx.account.findFirst({ where: { householdId, walletKind: "dapur" } });
-  if (!dapur) {
-    let name = "Dapur";
-    if (!(await nameFree(name))) name = "Dompet Dapur";
-    dapur = await tx.account.create({
-      data: { householdId, accountTypeId: type.id, name, walletKind: "dapur", shared: true, ownerUserId: null, aliases: (await aliasFree("dapur")) ? ["dapur"] : [], color: "#f59e0b" },
-    });
-  }
   let personal = await tx.account.findFirst({ where: { householdId, walletKind: "personal", ownerUserId: userId } });
   if (!personal) {
     let name = `Pribadi ${label}`;
@@ -149,7 +143,7 @@ export async function ensureFamilyWallets(tx: Tx, householdId: string, userId: s
   } else if (personal.isArchived) {
     personal = await tx.account.update({ where: { id: personal.id }, data: { isArchived: false } });
   }
-  return { dapur, personal };
+  return { personal };
 }
 
 /**
@@ -232,12 +226,12 @@ export async function completeAccountSetup(input: { token: string; email: string
 }
 
 // ---------------------------------------------------------------------------
-// Dompet: saldo, total pasangan, transfer gajian dipecah
+// Dompet pribadi: saldo, total pasangan, transfer gajian/uang dapur
 // ---------------------------------------------------------------------------
 
 export interface FamilySummary {
-  /** Dompet yang kelihatan (Dapur + dompet pribadi sendiri). */
-  wallets: { id: string; name: string; walletKind: "dapur" | "personal"; balance: number; mine: boolean }[];
+  /** Dompet pribadi sendiri (Dapur bukan dompet, lihat `dapurSummary`). */
+  wallets: { id: string; name: string; balance: number; mine: boolean }[];
   /** Total pasangan/anggota lain: saldo gabungan rekening pribadinya & pengeluaran bulan ini. */
   partners: { userId: string; name: string; balance: number; monthExpense: number }[];
 }
@@ -252,8 +246,8 @@ function privateAccountsOf(m: { userId: string; role: HouseholdRole }): Prisma.A
 export async function familySummary(ctx: ServiceContext, now = new Date()): Promise<FamilySummary> {
   const accounts = await listAccounts(ctx);
   const wallets = accounts
-    .filter((a) => a.walletKind)
-    .map((a) => ({ id: a.id, name: a.name, walletKind: a.walletKind!, balance: a.balance, mine: a.ownerUserId === ctx.userId }));
+    .filter((a) => a.walletKind === "personal")
+    .map((a) => ({ id: a.id, name: a.name, balance: a.balance, mine: a.ownerUserId === ctx.userId }));
   const others = await prisma.householdMember.findMany({
     where: { householdId: ctx.householdId, NOT: { userId: ctx.userId ?? "" } },
     include: { user: { select: { name: true } } },
@@ -286,12 +280,6 @@ async function partnerWallets(ctx: ServiceContext) {
   });
 }
 
-async function dapurWallet(ctx: ServiceContext) {
-  const d = await prisma.account.findFirst({ where: { householdId: ctx.householdId, walletKind: "dapur", isArchived: false }, select: { id: true, name: true } });
-  if (!d) throw new AppError("Dompet Dapur belum ada. Undang anggota keluarga dulu dari Pengaturan, nanti Dapur dibuat otomatis.");
-  return d;
-}
-
 /** Dompet pribadi milik `ctx` (null untuk pemilik yang tidak punya dompet). */
 export async function myPersonalWallet(ctx: ServiceContext) {
   if (!ctx.userId) return null;
@@ -309,22 +297,20 @@ export interface WalletLeg {
 }
 
 /**
- * Rencana transfer gajian/setoran: dari satu rekening ke Dapur dan/atau dompet
- * pribadi pasangan. `parts` dari `parseWalletText`.
+ * Rencana transfer gajian/uang dapur ke pasangan: semua bagian masuk dompet
+ * pribadi pasangan (Dapur tidak bersaldo), dicatat terpisah biar jelas mana uang
+ * dapur dan mana uang jajan. `parts` dari `parseWalletText`.
  */
 export async function planWalletTransfer(ctx: ServiceContext, parts: WalletPart[]): Promise<WalletLeg[]> {
-  const dapur = parts.some((p) => p.target === "dapur") ? await dapurWallet(ctx) : null;
-  let partner: { id: string; name: string } | null = null;
-  if (parts.some((p) => p.target === "pribadi")) {
-    const list = await partnerWallets(ctx);
-    if (list.length === 0) throw new AppError("Belum ada dompet pribadi pasangan. Undang dulu dari Pengaturan → Anggota keluarga.");
-    partner = list[0]!;
-  }
-  return parts.map((p) =>
-    p.target === "dapur"
-      ? { toAccountId: dapur!.id, toName: dapur!.name, amount: p.amount, description: "Uang dapur" }
-      : { toAccountId: partner!.id, toName: partner!.name, amount: p.amount, description: `Uang jajan (${partner!.name})` },
-  );
+  const list = await partnerWallets(ctx);
+  if (list.length === 0) throw new AppError("Belum ada dompet pribadi pasangan. Undang dulu dari Pengaturan → Anggota keluarga.");
+  const partner = list[0]!;
+  return parts.map((p) => ({
+    toAccountId: partner.id,
+    toName: partner.name,
+    amount: p.amount,
+    description: p.target === "dapur" ? "Uang dapur" : `Uang jajan (${partner.name})`,
+  }));
 }
 
 /** Catat semua bagian sebagai transfer terkonfirmasi (satu transaksi DB). */
@@ -355,26 +341,14 @@ export async function defaultTransferSource(ctx: ServiceContext) {
 }
 
 /**
- * Dompet untuk pengeluaran anggota yang belum memilih rekening.
- * Mengembalikan null bila pengguna tidak punya dompet (mis. pemilik).
+ * Bawaan untuk pengeluaran dari bot/struk:
+ * - Rekening: kalau belum dipilih dan pengguna punya dompet pribadi (anggota),
+ *   pakai dompet pribadinya. Pemilik tetap memilih rekening sendiri.
+ * - Dapur: kata "dapur"/"pribadi" di teks = pilihan manual; selain itu null
+ *   (ikut tanda Dapur di kategori, diputuskan service transaksi).
  */
-export async function walletAccountFor(ctx: ServiceContext, target: "dapur" | "pribadi") {
-  const mine = await myPersonalWallet(ctx);
-  if (!mine) return null;
-  if (target === "pribadi") return mine.id;
-  return (await prisma.account.findFirst({ where: { householdId: ctx.householdId, walletKind: "dapur", isArchived: false }, select: { id: true } }))?.id ?? mine.id;
-}
-
-/**
- * Rekening dompet untuk pengeluaran yang belum memilih rekening: kategori Dapur →
- * Dapur, lainnya → dompet pribadi; kata "dapur"/"pribadi" di teks menang.
- * null = pengguna tidak punya dompet (biarkan alur biasa).
- */
-export async function walletForExpense(ctx: ServiceContext, text: string, categoryId: string | null) {
-  if (!(await myPersonalWallet(ctx))) return null;
-  const cat = categoryId
-    ? await prisma.category.findFirst({ where: { id: categoryId, householdId: ctx.householdId }, select: { dapur: true, parent: { select: { dapur: true } } } })
-    : null;
-  const isDapur = cat ? cat.dapur || Boolean(cat.parent?.dapur) : null;
-  return walletAccountFor(ctx, pickWallet(text, isDapur));
+export async function expenseDefaults(ctx: ServiceContext, text: string, fromAccountId: string | null) {
+  const dapur = dapurMention(text);
+  if (fromAccountId) return { fromAccountId, dapur };
+  return { fromAccountId: (await myPersonalWallet(ctx))?.id ?? null, dapur };
 }

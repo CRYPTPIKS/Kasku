@@ -15,7 +15,7 @@ export async function ensureHousehold(db: PrismaClient, name = "Keuangan Pribadi
     for (const [i, c] of list.entries()) {
       await db.category.upsert({
         where: { householdId_kind_name: { householdId: household.id, kind, name: c.name } },
-        create: { householdId: household.id, kind, name: c.name, icon: c.icon, color: c.color, keywords: c.keywords, sortOrder: i },
+        create: { householdId: household.id, kind, name: c.name, icon: c.icon, color: c.color, keywords: c.keywords, sortOrder: i, dapur: c.dapur ?? false },
         update: {},
       });
     }

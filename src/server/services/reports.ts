@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import type { ServiceContext } from "../context";
+import { isAdmin } from "../context";
+import { accountVisibleWhere, isOwner, isUnrestricted } from "../access";
 
 /** Tipe yang dihitung sebagai pemasukan/pengeluaran (transfer & hutang tidak). */
 const INCOME_TYPES = ["income", "investment_income"] as const;
@@ -154,10 +156,28 @@ export interface BusinessInfo {
 }
 
 export async function loadBusinesses(ctx: ServiceContext): Promise<BusinessInfo[]> {
+  // Urusan usaha khusus pemilik: anggota lain tidak melihat daftar usaha sama sekali.
+  if (!isOwner(ctx)) return [];
   return prisma.business.findMany({ where: { householdId: ctx.householdId }, select: { id: true, name: true, icon: true }, orderBy: { createdAt: "asc" } });
 }
 
-export async function loadLines(ctx: ServiceContext, from: Date, to: Date): Promise<RawLine[]> {
+/** Id rekening yang rinciannya boleh dilihat (null = tanpa batas, konteks sistem). */
+export async function visibleAccountIds(ctx: ServiceContext): Promise<string[] | null> {
+  if (isUnrestricted(ctx)) return null;
+  const rows = await prisma.account.findMany({ where: { householdId: ctx.householdId, ...accountVisibleWhere(ctx) }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Baris transaksi yang kelihatan oleh `ctx`. Bisa juga dipersempit ke rekening
+ * tertentu (`opts.accountIds`, dipakai ringkasan total pasangan) — itu hanya
+ * dipanggil oleh service yang sudah memutuskan totalnya boleh dilihat.
+ */
+export async function loadLines(ctx: ServiceContext, from: Date, to: Date, opts: { accountIds?: string[] } = {}): Promise<RawLine[]> {
+  const ids = opts.accountIds ?? (await visibleAccountIds(ctx));
+  const unrestricted = ids === null;
+  const visibleIds = ids ?? [];
+  const ownDrafts = !opts.accountIds && !unrestricted;
   const rows = await prisma.$queryRaw<
     { tid: string; type: string; month: string; amount: Prisma.Decimal; categoryId: string | null; fromBiz: string | null; toBiz: string | null; catBiz: string | null }[]
   >`
@@ -179,7 +199,12 @@ export async function loadLines(ctx: ServiceContext, from: Date, to: Date): Prom
       AND t.status = 'confirmed'
       AND t."deletedAt" IS NULL
       AND t.type::text IN (${Prisma.join([...INCOME_TYPES, ...EXPENSE_TYPES, "transfer"])})
-      AND t."occurredAt" >= ${from} AND t."occurredAt" < ${to}`;
+      AND t."occurredAt" >= ${from} AND t."occurredAt" < ${to}
+      AND (${unrestricted}
+           OR t."fromAccountId" = ANY(${visibleIds}::text[])
+           OR t."toAccountId" = ANY(${visibleIds}::text[])
+           OR (${ownDrafts} AND t."fromAccountId" IS NULL AND t."toAccountId" IS NULL
+               AND (t."createdById" = ${ctx.userId} OR (${isAdmin(ctx)} AND t."createdById" IS NULL))))`;
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 

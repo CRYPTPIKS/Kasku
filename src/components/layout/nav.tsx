@@ -11,23 +11,28 @@ export const NAV_ITEMS = [
   { href: "/kategori", label: "Kategori", icon: "🏷️" },
   { href: "/anggaran", label: "Anggaran", icon: "🎯" },
   { href: "/berulang", label: "Berulang", icon: "🔁" },
-  { href: "/impor", label: "Impor mutasi", icon: "📥" },
-  { href: "/hutang", label: "Hutang & Piutang", icon: "🤝" },
-  { href: "/investasi", label: "Investasi", icon: "📈" },
+  { href: "/impor", label: "Impor mutasi", icon: "📥", ownerOnly: true },
+  { href: "/hutang", label: "Hutang & Piutang", icon: "🤝", ownerOnly: true },
+  { href: "/investasi", label: "Investasi", icon: "📈", ownerOnly: true },
   { href: "/laporan", label: "Laporan", icon: "📊" },
-  { href: "/usaha", label: "Usaha", icon: "🏪" },
+  { href: "/usaha", label: "Usaha", icon: "🏪", ownerOnly: true },
   { href: "/pengaturan", label: "Pengaturan", icon: "⚙️" },
-] as const;
+] as { href: string; label: string; icon: string; ownerOnly?: boolean }[];
+
+/** Menu khusus pemilik (usaha, hutang, investasi, impor) disembunyikan untuk anggota lain. */
+function itemsFor(isOwner: boolean) {
+  return NAV_ITEMS.filter((i) => isOwner || !i.ownerOnly);
+}
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function SideNav({ draftCount }: { draftCount: number }) {
+export function SideNav({ draftCount, isOwner = true }: { draftCount: number; isOwner?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="space-y-1">
-      {NAV_ITEMS.map((item) => (
+      {itemsFor(isOwner).map((item) => (
         <Link
           key={item.href}
           href={item.href}
@@ -46,7 +51,7 @@ export function SideNav({ draftCount }: { draftCount: number }) {
   );
 }
 
-export function BottomNav() {
+export function BottomNav({ isOwner = true }: { isOwner?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const main = [
@@ -61,7 +66,7 @@ export function BottomNav() {
         <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" onClick={() => setOpen(false)}>
           <div className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-4 pb-24" onClick={(e) => e.stopPropagation()}>
             <div className="grid grid-cols-3 gap-2">
-              {NAV_ITEMS.map((item) => (
+              {itemsFor(isOwner).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

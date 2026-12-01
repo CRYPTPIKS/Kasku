@@ -4,6 +4,7 @@ import { formatRupiah } from "@/lib/money";
 import { prisma, type Tx } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
+import { requireOwner } from "../access";
 import { writeAudit } from "../audit";
 import {
   assetInputSchema,
@@ -73,6 +74,7 @@ async function loadHolding(db: Tx | typeof prisma, asset: { id: string; valuatio
 // ---------------------------------------------------------------------------
 
 export async function createAsset(ctx: ServiceContext, raw: AssetInput, db: Tx | typeof prisma = prisma) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = assetInputSchema.parse(raw);
   const exists = await db.investmentAsset.findFirst({
@@ -95,6 +97,7 @@ export async function createAsset(ctx: ServiceContext, raw: AssetInput, db: Tx |
 }
 
 export async function updateAsset(ctx: ServiceContext, id: string, raw: AssetInput) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = assetInputSchema.parse(raw);
   return prisma.$transaction(async (tx) => {
@@ -110,6 +113,7 @@ export async function updateAsset(ctx: ServiceContext, id: string, raw: AssetInp
 }
 
 export async function setAssetArchived(ctx: ServiceContext, id: string, archived: boolean) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const asset = await prisma.investmentAsset.findFirst({ where: { id, householdId: ctx.householdId } });
   if (!asset) throw notFound("Aset");
@@ -131,6 +135,7 @@ export async function setAssetArchived(ctx: ServiceContext, id: string, archived
  * (soft delete), sehingga saldo rekening kembali seperti sebelum dicatat.
  */
 export async function deleteAsset(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
     const before = await tx.investmentAsset.findFirst({ where: { id, householdId: ctx.householdId }, include: { transactions: true } });
@@ -155,6 +160,7 @@ export async function deleteAsset(ctx: ServiceContext, id: string) {
  * (investment_buy keluar, investment_sell & investment_income masuk).
  */
 export async function recordInvestmentTransaction(ctx: ServiceContext, assetId: string, raw: InvestmentTxInput, opts: { source?: Source; tx?: Tx } = {}) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = investmentTxInputSchema.parse(raw);
   const run = async (tx: Tx) => {
@@ -242,6 +248,7 @@ export async function recordInvestmentTransaction(ctx: ServiceContext, assetId: 
 }
 
 export async function deleteInvestmentTransaction(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
     const before = await tx.investmentTransaction.findFirst({ where: { id, asset: { householdId: ctx.householdId } }, include: { asset: true } });
@@ -267,6 +274,7 @@ export async function deleteInvestmentTransaction(ctx: ServiceContext, id: strin
 }
 
 export async function setAssetPrice(ctx: ServiceContext, assetId: string, raw: PriceInput) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = priceInputSchema.parse(raw);
   const asset = await prisma.investmentAsset.findFirst({ where: { id: assetId, householdId: ctx.householdId } });
@@ -295,6 +303,7 @@ export async function setAssetPrice(ctx: ServiceContext, assetId: string, raw: P
 
 /** Hapus satu catatan harga/nilai (mis. salah ketik). */
 export async function deleteAssetPrice(ctx: ServiceContext, priceId: string) {
+  requireOwner(ctx);
   assertWrite(ctx);
   return prisma.$transaction(async (tx) => {
     const before = await tx.investmentPrice.findFirst({ where: { id: priceId, asset: { householdId: ctx.householdId } }, include: { asset: true } });
@@ -342,6 +351,7 @@ export interface PortfolioItem {
 }
 
 export async function getPortfolio(ctx: ServiceContext, opts: { includeArchived?: boolean } = {}) {
+  requireOwner(ctx);
   const assets = await prisma.investmentAsset.findMany({
     where: { householdId: ctx.householdId, ...(opts.includeArchived ? {} : { isArchived: false }) },
     include: {
@@ -422,6 +432,7 @@ export async function getPortfolio(ctx: ServiceContext, opts: { includeArchived?
 }
 
 export async function getAssetDetail(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   const asset = await prisma.investmentAsset.findFirst({
     where: { id, householdId: ctx.householdId },
     include: {
@@ -441,6 +452,7 @@ export async function getAssetDetail(ctx: ServiceContext, id: string) {
 
 /** Cari aset berdasarkan simbol atau nama (untuk bot). */
 export async function findAsset(ctx: ServiceContext, query: string) {
+  requireOwner(ctx);
   const q = query.trim();
   if (!q) return null;
   return prisma.investmentAsset.findFirst({

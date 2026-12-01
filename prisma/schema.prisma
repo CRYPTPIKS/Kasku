@@ -63,6 +63,7 @@ model Household {
   recurringRules        RecurringRule[]
   importBatches         ImportBatch[]
   importedLines         ImportedLine[]
+  invites               HouseholdInvite[]
 }
 
 // Model penebak kategori hasil latihan (lihat src/lib/ml). Satu per rumah tangga,
@@ -104,6 +105,9 @@ model User {
   updatedTransactions Transaction[]      @relation("TransactionUpdatedBy")
   auditLogs           AuditLog[]
   notifications       Notification[]
+  ownedAccounts       Account[]          @relation("AccountOwner")
+  budgets             Budget[]
+  setupTokens         LoginSetupToken[]
 }
 
 model HouseholdMember {
@@ -117,6 +121,41 @@ model HouseholdMember {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([householdId, userId])
+}
+
+// Kode undangan anggota keluarga (mis. istri). Pemilik membuat kode, calon
+// anggota mengirim kode itu ke bot Telegram yang sama → akun langsung tersambung.
+// Yang disimpan hanya hash kodenya.
+model HouseholdInvite {
+  id          String        @id @default(cuid())
+  householdId String
+  codeHash    String        @unique
+  role        HouseholdRole @default(member)
+  // Nama panggilan anggota (mis. "Istri"), dipakai untuk nama dompet pribadinya.
+  label       String
+  createdById String?
+  expiresAt   DateTime      @db.Timestamptz(3)
+  usedAt      DateTime?     @db.Timestamptz(3)
+  usedById    String?
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+
+  household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId, createdAt])
+}
+
+// Tautan sekali pakai untuk mengatur email & kata sandi dashboard (anggota baru dari bot).
+model LoginSetupToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Session {
@@ -202,6 +241,15 @@ enum AccountKind {
   credit_card
   deposit
   other
+  wallet
+}
+
+// Dompet = pos/amplop catatan (bukan rekening bank).
+// dapur: dompet bersama (rinci kelihatan semua anggota).
+// personal: dompet pribadi anggota (pasangan cuma lihat totalnya).
+enum WalletKind {
+  dapur
+  personal
 }
 
 // Jenis rekening yang bisa diatur pengguna (mis. "Bank", "E-wallet").
@@ -235,6 +283,12 @@ model Account {
   color              String?
   // Rekening milik usaha: isinya tidak masuk laporan pribadi.
   businessId         String?
+  // Pemilik rekening. Rincian hanya kelihatan ke pemiliknya, kecuali `shared`.
+  // null = rekening lama (sebelum ada anggota) → milik pemilik/admin household.
+  ownerUserId        String?
+  // Rekening/dompet bersama: rincian kelihatan semua anggota (mis. Dapur).
+  shared             Boolean     @default(false)
+  walletKind         WalletKind?
   isArchived         Boolean  @default(false)
   sortOrder          Int      @default(0)
   createdAt          DateTime @default(now()) @db.Timestamptz(3)
@@ -243,6 +297,7 @@ model Account {
   household     Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
   accountType   AccountType     @relation(fields: [accountTypeId], references: [id])
   business      Business?       @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  owner         User?           @relation("AccountOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
   outgoing      Transaction[]   @relation("TransactionFromAccount")
   incoming      Transaction[]   @relation("TransactionToAccount")
   entries       LedgerEntry[]
@@ -251,6 +306,7 @@ model Account {
 
   @@unique([householdId, name])
   @@index([householdId, isArchived])
+  @@index([ownerUserId])
 }
 
 // Unit usaha (mis. "Usaha Gas", "Konten & Kerja"). Transaksi di rekening atau
@@ -288,6 +344,10 @@ model Category {
   keywords    String[]     @default([])
   // Kategori milik usaha (subkategori ikut induknya bila kosong).
   businessId  String?
+  // Pengeluaran anggota di kategori ini masuk dompet Dapur (selain itu ke dompet pribadinya).
+  dapur       Boolean      @default(false)
+  // Kategori pribadi pemilik: tidak kelihatan ke anggota lain.
+  ownerOnly   Boolean      @default(false)
   isArchived  Boolean      @default(false)
   sortOrder   Int          @default(0)
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
@@ -490,6 +550,8 @@ model Receipt {
   id                String        @id @default(cuid())
   householdId       String
   transactionId     String?       @unique
+  // Yang mengirim struk; draf dibuat atas namanya dan hanya dia yang bisa melihat.
+  uploadedById      String?
   status            ReceiptStatus @default(uploaded)
   storageKey        String // objek privat; akses hanya lewat URL bertanda tangan berumur pendek
   mimeType          String
@@ -541,6 +603,8 @@ model ReceiptExtraction {
 model Budget {
   id          String   @id @default(cuid())
   householdId String
+  // Anggaran milik masing-masing anggota (tidak saling kelihatan).
+  ownerUserId String?
   categoryId  String
   // Nominal default untuk periode baru.
   amount      Decimal  @db.Decimal(18, 2)
@@ -550,9 +614,10 @@ model Budget {
 
   household Household      @relation(fields: [householdId], references: [id], onDelete: Cascade)
   category  Category       @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  owner     User?          @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   periods   BudgetPeriod[]
 
-  @@unique([householdId, categoryId])
+  @@unique([householdId, ownerUserId, categoryId])
 }
 
 model BudgetPeriod {

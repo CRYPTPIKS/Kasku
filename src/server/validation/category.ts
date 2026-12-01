@@ -9,6 +9,10 @@ export const categoryInputSchema = z.object({
   icon: optionalString(8),
   color: optionalString(20),
   businessId: businessIdField,
+  // Pengeluaran anggota di kategori ini masuk dompet Dapur.
+  dapur: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()).optional(),
+  // Kategori pribadi pemilik: tidak kelihatan ke anggota lain.
+  ownerOnly: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()).optional(),
   keywords: z
     .union([z.array(z.string()), z.string()])
     .optional()

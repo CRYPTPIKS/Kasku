@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { ASSET_CLASS_LABELS } from "@/server/services/investments";
 import { ActionForm } from "@/components/ui/action-form";
 import { Card, PageHeader } from "@/components/ui/card";
@@ -9,7 +9,7 @@ import { createAssetAction } from "../actions";
 export const metadata: Metadata = { title: "Aset baru" };
 
 export default async function NewAssetPage() {
-  await requireUser();
+  await requireOwnerUser();
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <PageHeader

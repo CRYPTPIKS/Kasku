@@ -10,11 +10,12 @@
  */
 import { addDays, formatDate, jakartaParts, relativePeriodRange, startOfJakartaWeek } from "@/lib/dates";
 import { formatRupiah } from "@/lib/money";
-import { prisma } from "../db";
 import type { ServiceContext } from "../context";
 import { listBudgetStatus } from "../services/budgets";
 import { businessOf, loadBusinesses, loadLines, periodTotals, totalsByCategory, type RawLine } from "../services/reports";
 import { categoryTrends, type CategoryTrend } from "../services/trends";
+import { familySummary } from "../services/family";
+import { countDrafts } from "../services/transactions";
 import { esc } from "../telegram/format";
 
 const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
@@ -61,6 +62,13 @@ async function budgetLine(ctx: ServiceContext) {
   return `💼 Anggaran bulan ini terpakai ${Math.round(b.ratio * 100)}%. Sisa <b>${esc(formatRupiah(b.remaining))}</b>${daily}.`;
 }
 
+/** Sisa dompet keluarga (Dapur + dompet pribadi sendiri), null bila belum ada. */
+async function walletLine(ctx: ServiceContext) {
+  const { wallets } = await familySummary(ctx);
+  if (!wallets.length) return null;
+  return `👛 Sisa dompet: ${wallets.map((w) => `${esc(w.name)} <b>${esc(formatRupiah(w.balance))}</b>`).join(", ")}.`;
+}
+
 /** Rekap kemarin, atau null bila kemarin tidak ada transaksi tersimpan. */
 export async function dailySummaryText(ctx: ServiceContext, now = new Date()): Promise<string | null> {
   const { start, end } = relativePeriodRange("yesterday", now);
@@ -70,7 +78,7 @@ export async function dailySummaryText(ctx: ServiceContext, now = new Date()): P
     periodTotals(ctx, start, end),
     totalsByCategory(ctx, "expense", start, end),
     businessLines(ctx, raw),
-    prisma.transaction.count({ where: { householdId: ctx.householdId, status: "draft", deletedAt: null } }),
+    countDrafts(ctx),
     budgetLine(ctx),
   ]);
   const count = new Set(raw.map((l) => l.tid)).size;
@@ -120,6 +128,8 @@ export async function weeklySummaryText(ctx: ServiceContext, now = new Date()): 
   if (spikes.length) lines.push("", "🔺 Di atas biasanya (bulan ini):", ...spikes.map((t) => `• ${spikeText(t)}`));
   if (biz.length) lines.push("", "Usaha minggu ini:", ...biz.map((b) => `• ${b}`));
   if (budget) lines.push("", budget);
+  const wallets = await walletLine(ctx);
+  if (wallets) lines.push("", wallets);
   return lines.join("\n");
 }
 

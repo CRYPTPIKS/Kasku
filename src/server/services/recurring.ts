@@ -14,6 +14,7 @@ import { dueOnOrAfter, nextDue, type Schedule } from "@/lib/recurring";
 import { prisma } from "../db";
 import type { ServiceContext } from "../context";
 import { canWrite } from "../context";
+import { accountVisibleWhere, isOwner, requireOwner } from "../access";
 import { AppError, notFound } from "../errors";
 import { optionalId, positiveAmount } from "../validation/common";
 import { createTransaction } from "./transactions";
@@ -104,6 +105,7 @@ async function validateRule(ctx: ServiceContext, v: z.output<typeof recurringInp
 
 export async function createRecurringRule(ctx: ServiceContext, raw: RecurringInput) {
   if (!canWrite(ctx)) throw new AppError("Tidak punya izin mengubah data.", "forbidden");
+  requireOwner(ctx);
   const v = await validateRule(ctx, recurringInputSchema.parse(raw));
   const schedule: Schedule = { frequency: v.frequency, day: v.day, month: v.frequency === "yearly" ? v.month : null };
   return prisma.recurringRule.create({
@@ -133,6 +135,7 @@ async function ownRule(ctx: ServiceContext, id: string) {
 
 export async function setRecurringActive(ctx: ServiceContext, id: string, active: boolean) {
   if (!canWrite(ctx)) throw new AppError("Tidak punya izin mengubah data.", "forbidden");
+  requireOwner(ctx);
   const r = await ownRule(ctx, id);
   // Diaktifkan lagi: lanjut dari jatuh tempo berikutnya mulai hari ini (yang terlewat tidak disusul).
   const nextDueAt = active && r.nextDueAt < startOfJakartaDay(new Date()) ? dueOnOrAfter(scheduleOf(r), new Date()) : r.nextDueAt;
@@ -141,6 +144,7 @@ export async function setRecurringActive(ctx: ServiceContext, id: string, active
 
 export async function updateRecurringAmount(ctx: ServiceContext, id: string, amount: unknown) {
   if (!canWrite(ctx)) throw new AppError("Tidak punya izin mengubah data.", "forbidden");
+  requireOwner(ctx);
   await ownRule(ctx, id);
   return prisma.recurringRule.update({ where: { id }, data: { amount: positiveAmount.parse(amount) } });
 }
@@ -148,13 +152,16 @@ export async function updateRecurringAmount(ctx: ServiceContext, id: string, amo
 /** Hapus aturan. Draf/transaksi yang sudah dibuat tetap ada (tautannya dilepas). */
 export async function deleteRecurringRule(ctx: ServiceContext, id: string) {
   if (!canWrite(ctx)) throw new AppError("Tidak punya izin mengubah data.", "forbidden");
+  requireOwner(ctx);
   await ownRule(ctx, id);
   await prisma.recurringRule.delete({ where: { id } });
 }
 
 export async function listRecurringRules(ctx: ServiceContext) {
+  // Anggota lain cuma lihat yang memakai rekening/dompet yang kelihatan olehnya (mis. kos dari Dapur).
+  const acc = accountVisibleWhere(ctx);
   return prisma.recurringRule.findMany({
-    where: { householdId: ctx.householdId },
+    where: { householdId: ctx.householdId, ...(isOwner(ctx) ? {} : { OR: [{ fromAccount: acc }, { toAccount: acc }] }) },
     include: {
       category: { select: { name: true, icon: true } },
       fromAccount: { select: { name: true } },

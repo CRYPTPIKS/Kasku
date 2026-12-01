@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { toDateInput } from "@/lib/dates";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { listAccounts } from "@/server/services/accounts";
 import { ActionForm } from "@/components/ui/action-form";
 import { Card, PageHeader } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { createDebtAction } from "../actions";
 export const metadata: Metadata = { title: "Catat hutang/piutang" };
 
 export default async function NewDebtPage({ searchParams }: { searchParams: Promise<{ jenis?: string }> }) {
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const sp = await searchParams;
   const accounts = await listAccounts(ctx);
   const today = toDateInput(new Date());

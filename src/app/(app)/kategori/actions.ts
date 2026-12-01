@@ -16,6 +16,8 @@ function parseForm(fd: FormData): CategoryInput {
     icon: s("icon"),
     color: s("color"),
     keywords: s("keywords"),
+    dapur: fd.get("dapur") === "on",
+    ownerOnly: fd.get("ownerOnly") === "on",
     businessId: fd.has("businessId") ? (s("businessId") ?? "") : undefined,
   };
 }

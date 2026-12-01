@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { currentMonthRange, formatMonth } from "@/lib/dates";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { canWrite } from "@/server/context";
 import { BUSINESS_TEMPLATES, businessReport, listBusinesses } from "@/server/services/businesses";
 import { ActionForm } from "@/components/ui/action-form";
@@ -18,7 +18,7 @@ const monthName = (key: string) => {
 };
 
 export default async function BusinessPage() {
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const cur = currentMonthRange();
   const [reports, businesses] = await Promise.all([businessReport(ctx, cur.year, cur.month, 6), listBusinesses(ctx)]);
   const writable = canWrite(ctx);

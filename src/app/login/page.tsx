@@ -5,7 +5,8 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Masuk" };
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ setup?: string }> }) {
+  const { setup } = await searchParams;
   if (await getCurrentSession()) redirect("/");
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
@@ -15,6 +16,7 @@ export default async function LoginPage() {
           <h1 className="text-2xl font-bold">Kasku</h1>
           <p className="text-sm text-slate-500">Masuk untuk melihat keuanganmu</p>
         </div>
+        {setup && <p className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">Akun siap. Silakan masuk dengan email & kata sandi barumu.</p>}
         <div className="card p-6">
           <LoginForm />
         </div>

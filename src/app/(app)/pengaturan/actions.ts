@@ -9,6 +9,8 @@ import { requireUser } from "@/server/auth/current";
 import { changePassword } from "@/server/auth/change-password";
 import { SESSION_COOKIE } from "@/server/auth/session";
 import { runAction, type ActionState } from "@/server/action-result";
+import { createInvite, removeMember } from "@/server/services/family";
+import { formatDateTime } from "@/lib/dates";
 
 export async function changePasswordAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { user } = await requireUser();
@@ -55,6 +57,29 @@ export async function updateNotificationSettingsAction(_prev: ActionState, fd: F
     });
     return { ok: true, message: "Pengaturan ringkasan & peringatan disimpan." };
   }, formValues(fd));
+  revalidatePath("/pengaturan");
+  return res;
+}
+
+export async function createInviteAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const res = await runAction(async () => {
+    const inv = await createInvite(ctx, { label: String(fd.get("label") ?? "") });
+    return {
+      ok: true,
+      message: `Kode undangan untuk ${inv.label}: ${inv.code} — kirim kode ini ke bot Kasku dari Telegram-nya. Berlaku sampai ${formatDateTime(inv.expiresAt)}.`,
+    };
+  }, formValues(fd));
+  revalidatePath("/pengaturan");
+  return res;
+}
+
+export async function removeMemberAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const res = await runAction(async () => {
+    await removeMember(ctx, String(fd.get("userId") ?? ""));
+    return { ok: true, message: "Anggota dikeluarkan. Akses dashboard & bot-nya dicabut." };
+  });
   revalidatePath("/pengaturan");
   return res;
 }

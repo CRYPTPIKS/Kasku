@@ -8,6 +8,7 @@ import { monthRange } from "@/lib/dates";
 import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
+import { requireOwner } from "../access";
 import { writeAudit } from "../audit";
 import { listAccounts } from "./accounts";
 import { businessOf, loadBusinesses, loadLines } from "./reports";
@@ -29,6 +30,7 @@ function assertWrite(ctx: ServiceContext) {
 }
 
 export async function listBusinesses(ctx: ServiceContext) {
+  requireOwner(ctx);
   return prisma.business.findMany({
     where: { householdId: ctx.householdId },
     orderBy: { createdAt: "asc" },
@@ -40,6 +42,7 @@ export async function listBusinesses(ctx: ServiceContext) {
 }
 
 export async function createBusiness(ctx: ServiceContext, raw: BusinessInput) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const input = businessInputSchema.parse(raw);
   const clash = await prisma.business.findFirst({ where: { householdId: ctx.householdId, name: { equals: input.name, mode: "insensitive" } } });
@@ -53,6 +56,7 @@ export async function createBusiness(ctx: ServiceContext, raw: BusinessInput) {
 
 /** Hapus usaha. Rekening & kategorinya tetap ada dan kembali dihitung sebagai pribadi. */
 export async function deleteBusiness(ctx: ServiceContext, id: string) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const before = await prisma.business.findFirst({ where: { id, householdId: ctx.householdId } });
   if (!before) throw notFound("Usaha");
@@ -102,6 +106,7 @@ export const BUSINESS_TEMPLATES: { name: string; icon: string; categories: Templ
  * dipakai ulang dan kata kuncinya ditambah, tidak dibuat dobel. Aman dijalankan ulang.
  */
 export async function setupBusinessTemplates(ctx: ServiceContext) {
+  requireOwner(ctx);
   assertWrite(ctx);
   const created: string[] = [];
   await prisma.$transaction(async (tx) => {
@@ -157,6 +162,7 @@ export interface BusinessReport {
 
 /** Laba per usaha per bulan, `months` bulan terakhir sampai bulan (year, month). */
 export async function businessReport(ctx: ServiceContext, year: number, month: number, months = 6): Promise<BusinessReport[]> {
+  requireOwner(ctx);
   const keys: string[] = [];
   for (let i = months - 1; i >= 0; i--) {
     const d = new Date(Date.UTC(year, month - 1 - i, 1));

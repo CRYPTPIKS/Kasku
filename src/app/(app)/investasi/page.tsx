@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { formatDate } from "@/lib/dates";
 import { formatPercent } from "@/lib/money";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { canWrite } from "@/server/context";
 import { ASSET_CLASS_LABELS, fmtUnits, getPortfolio } from "@/server/services/investments";
 import { BarList } from "@/components/ui/bar-list";
@@ -24,7 +24,7 @@ const CLASS_COLORS: Record<string, string> = {
 };
 
 export default async function InvestmentsPage({ searchParams }: { searchParams: Promise<{ arsip?: string }> }) {
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const sp = await searchParams;
   const p = await getPortfolio(ctx, { includeArchived: sp.arsip === "1" });
   const held = p.items.filter((i) => i.units > 0 || sp.arsip === "1" || i.realized !== 0 || i.income !== 0);

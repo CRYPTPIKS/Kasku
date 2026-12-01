@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatDate, toDateInput } from "@/lib/dates";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { canWrite } from "@/server/context";
 import { AppError } from "@/server/errors";
 import { listAccounts } from "@/server/services/accounts";
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Detail hutang/piutang" };
 export default async function DebtDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const debt = await getDebt(ctx, id).catch((e) => {
     if (e instanceof AppError && e.code === "not_found") notFound();
     throw e;

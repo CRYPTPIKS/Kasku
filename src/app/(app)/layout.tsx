@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/server/auth/current";
 import { countDrafts } from "@/server/services/transactions";
+import { isOwner } from "@/server/access";
 import { BottomNav, SideNav } from "@/components/layout/nav";
 import { logoutAction } from "../login/actions";
 
@@ -16,7 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white">Rp</span>
           <span className="text-lg font-bold">Kasku</span>
         </Link>
-        <SideNav draftCount={draftCount} />
+        <SideNav draftCount={draftCount} isOwner={isOwner(ctx)} />
         <div className="mt-auto border-t border-slate-100 pt-4">
           <p className="truncate px-2 text-sm font-medium text-slate-800">{user.name}</p>
           <p className="truncate px-2 text-xs text-slate-500">{user.email}</p>
@@ -39,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </header>
         <main className="mx-auto max-w-6xl px-4 py-5 pb-28 sm:px-6 lg:px-8 lg:py-8 lg:pb-10">{children}</main>
       </div>
-      <BottomNav />
+      <BottomNav isOwner={isOwner(ctx)} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/server/auth/current";
+import { requireOwnerUser } from "@/server/auth/current";
 import { canWrite } from "@/server/context";
 import { listAccounts } from "@/server/services/accounts";
 import { ActionForm } from "@/components/ui/action-form";
@@ -9,7 +9,7 @@ import { uploadStatementsAction } from "./actions";
 export const metadata: Metadata = { title: "Impor mutasi" };
 
 export default async function ImportPage() {
-  const { ctx } = await requireUser();
+  const { ctx } = await requireOwnerUser();
   const accounts = (await listAccounts(ctx)).filter((a) => a.kind === "bank" || a.kind === "ewallet");
   const slot = (n: number) => (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, type ServiceContext } from "../context";
 import { writeAudit } from "../audit";
+import { categoryVisibleWhere, requireOwner } from "../access";
 import { categoryInputSchema, type CategoryInput } from "../validation/category";
 
 export const CATEGORY_KIND_LABELS: Record<CategoryKind, string> = { income: "Pemasukan", expense: "Pengeluaran" };
@@ -11,6 +12,7 @@ export async function listCategories(ctx: ServiceContext, opts: { kind?: Categor
   return prisma.category.findMany({
     where: {
       householdId: ctx.householdId,
+      ...categoryVisibleWhere(ctx),
       ...(opts.kind ? { kind: opts.kind } : {}),
       ...(opts.includeArchived ? {} : { isArchived: false }),
     },
@@ -36,6 +38,8 @@ async function validateParent(ctx: ServiceContext, parentId: string | null, kind
 
 export async function createCategory(ctx: ServiceContext, raw: CategoryInput) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
+  // Kategori dipakai bersama; yang mengatur cuma pemilik.
+  requireOwner(ctx);
   const input = categoryInputSchema.parse(raw);
   await validateParent(ctx, input.parentId, input.kind);
   return prisma.$transaction(async (tx) => {
@@ -48,6 +52,8 @@ export async function createCategory(ctx: ServiceContext, raw: CategoryInput) {
 
 export async function updateCategory(ctx: ServiceContext, id: string, raw: CategoryInput) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
+  // Kategori dipakai bersama; yang mengatur cuma pemilik.
+  requireOwner(ctx);
   const input = categoryInputSchema.parse(raw);
   const before = await prisma.category.findFirst({ where: { id, householdId: ctx.householdId } });
   if (!before) throw notFound("Kategori");
@@ -66,6 +72,8 @@ export async function updateCategory(ctx: ServiceContext, id: string, raw: Categ
 
 export async function setCategoryArchived(ctx: ServiceContext, id: string, archived: boolean) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
+  // Kategori dipakai bersama; yang mengatur cuma pemilik.
+  requireOwner(ctx);
   const before = await prisma.category.findFirst({ where: { id, householdId: ctx.householdId } });
   if (!before) throw notFound("Kategori");
   return prisma.$transaction(async (tx) => {
@@ -95,6 +103,8 @@ export async function categoryUsage(ctx: ServiceContext, id: string): Promise<Ca
 /** Hapus permanen kategori yang belum dipakai transaksi dan tidak punya subkategori. */
 export async function deleteCategory(ctx: ServiceContext, id: string) {
   if (!canWrite(ctx)) throw new AppError("Anda tidak punya akses mengubah data.", "forbidden");
+  // Kategori dipakai bersama; yang mengatur cuma pemilik.
+  requireOwner(ctx);
   const before = await prisma.category.findFirst({ where: { id, householdId: ctx.householdId } });
   if (!before) throw notFound("Kategori");
   const usage = await categoryUsage(ctx, id);

@@ -60,6 +60,7 @@ model Household {
   categoryMerchantRules CategoryMerchantRule[]
   businesses            Business[]
   categoryModel         CategoryModel?
+  recurringRules        RecurringRule[]
 }
 
 // Model penebak kategori hasil latihan (lihat src/lib/ml). Satu per rumah tangga,
@@ -237,12 +238,14 @@ model Account {
   createdAt          DateTime @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime @updatedAt @db.Timestamptz(3)
 
-  household   Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
-  accountType AccountType   @relation(fields: [accountTypeId], references: [id])
-  business    Business?     @relation(fields: [businessId], references: [id], onDelete: SetNull)
-  outgoing    Transaction[] @relation("TransactionFromAccount")
-  incoming    Transaction[] @relation("TransactionToAccount")
-  entries     LedgerEntry[]
+  household     Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  accountType   AccountType     @relation(fields: [accountTypeId], references: [id])
+  business      Business?       @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  outgoing      Transaction[]   @relation("TransactionFromAccount")
+  incoming      Transaction[]   @relation("TransactionToAccount")
+  entries       LedgerEntry[]
+  recurringFrom RecurringRule[] @relation("RecurringFromAccount")
+  recurringTo   RecurringRule[] @relation("RecurringToAccount")
 
   @@unique([householdId, name])
   @@index([householdId, isArchived])
@@ -296,6 +299,7 @@ model Category {
   splits        TransactionSplit[]
   budgets       Budget[]
   merchantRules CategoryMerchantRule[]
+  recurring     RecurringRule[]
 
   @@unique([householdId, kind, name])
   @@index([householdId, kind])
@@ -364,6 +368,9 @@ model Transaction {
   debtId            String?
   // Untuk debt_payment: satu cicilan tertentu (opsional).
   debtInstallmentId String?
+  // Dibuat otomatis dari transaksi berulang (draf saat jatuh tempo).
+  recurringRuleId   String?
+  recurringDueAt    DateTime?         @db.Timestamptz(3)
   createdById       String?
   updatedById       String?
   deletedAt         DateTime?         @db.Timestamptz(3)
@@ -377,6 +384,7 @@ model Transaction {
   toAccount       Account?         @relation("TransactionToAccount", fields: [toAccountId], references: [id])
   debt            Debt?            @relation(fields: [debtId], references: [id])
   debtInstallment DebtInstallment? @relation(fields: [debtInstallmentId], references: [id])
+  recurringRule   RecurringRule?   @relation(fields: [recurringRuleId], references: [id], onDelete: SetNull)
   createdBy       User?            @relation("TransactionCreatedBy", fields: [createdById], references: [id])
   updatedBy       User?            @relation("TransactionUpdatedBy", fields: [updatedById], references: [id])
 
@@ -387,6 +395,7 @@ model Transaction {
   investmentTransaction InvestmentTransaction?
   receipt               Receipt?
 
+  @@unique([recurringRuleId, recurringDueAt])
   @@index([householdId, occurredAt])
   @@index([householdId, status])
   @@index([householdId, deletedAt])
@@ -595,8 +604,55 @@ model Debt {
   household    Household         @relation(fields: [householdId], references: [id], onDelete: Cascade)
   installments DebtInstallment[]
   transactions Transaction[]
+  recurring    RecurringRule[]
 
   @@index([householdId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Transaksi berulang: langganan, kos, cicilan. Tiap jatuh tempo dibuat draf
+// yang dikonfirmasi pengguna lewat bot/dashboard (tidak pernah otomatis tercatat).
+// ---------------------------------------------------------------------------
+
+enum RecurringFrequency {
+  weekly
+  monthly
+  yearly
+}
+
+model RecurringRule {
+  id             String             @id @default(cuid())
+  householdId    String
+  name           String
+  // expense | income | transfer | debt_payment (cicilan: debtId wajib).
+  type           TransactionType
+  amount         Decimal            @db.Decimal(18, 2)
+  categoryId     String?
+  fromAccountId  String?
+  toAccountId    String?
+  debtId         String?
+  frequency      RecurringFrequency
+  // monthly/yearly: tanggal 1–31 (dipotong ke akhir bulan). weekly: 1=Senin … 7=Minggu.
+  day            Int
+  // yearly: bulan 1–12.
+  month          Int?
+  // Jatuh tempo berikutnya (00:00 WIB).
+  nextDueAt      DateTime           @db.Timestamptz(3)
+  // Sisa kali (mis. cicilan 12x); null = tanpa batas.
+  remainingCount Int?
+  endDate        DateTime?          @db.Timestamptz(3)
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  household    Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  fromAccount  Account?      @relation("RecurringFromAccount", fields: [fromAccountId], references: [id], onDelete: SetNull)
+  toAccount    Account?      @relation("RecurringToAccount", fields: [toAccountId], references: [id], onDelete: SetNull)
+  debt         Debt?         @relation(fields: [debtId], references: [id], onDelete: SetNull)
+  transactions Transaction[]
+
+  @@index([householdId, isActive, nextDueAt])
 }
 
 model DebtInstallment {
@@ -731,6 +787,8 @@ model Notification {
   body        String
   // Kunci unik agar notifikasi yang sama tidak terkirim dua kali.
   dedupeKey   String?
+  // Tombol inline Telegram (InlineKeyboardMarkup), opsional.
+  replyMarkup Json?
   status      NotificationStatus  @default(pending)
   scheduledAt DateTime            @default(now()) @db.Timestamptz(3)
   sentAt      DateTime?           @db.Timestamptz(3)

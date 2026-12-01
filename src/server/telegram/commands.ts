@@ -6,6 +6,7 @@ export const BOT_COMMANDS = [
   { command: "anggaran", description: "Anggaran bulan ini" },
   { command: "analisa", description: "Analisa keuangan per periode" },
   { command: "tren", description: "Tren pengeluaran per kategori" },
+  { command: "berulang", description: "Daftar transaksi berulang" },
   { command: "hutang", description: "Daftar hutang" },
   { command: "piutang", description: "Daftar piutang" },
   { command: "investasi", description: "Ringkasan investasi" },

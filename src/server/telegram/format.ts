@@ -93,6 +93,9 @@ Hutang, piutang, investasi:
 • <code>bayar hutang 500rb ke Budi dari BCA</code>
 • <code>beli BBCA 2 lot @9500 dari BCA</code>
 • <code>dividen BBCA 150rb ke BCA</code>
+Transaksi berulang (draf dikirim tiap jatuh tempo):
+• <code>berulang kos 1,5jt tiap tgl 5 pakai bca</code>
+• <code>langganan spotify 55rb tiap tgl 12 dari bca</code>
 Atau kirim <b>foto struk</b>.
 
 <b>Tanya langsung</b>
@@ -115,6 +118,7 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /transaksi — 10 transaksi terakhir
 /anggaran — anggaran bulan ini
 /analisa — analisa keuangan per periode
+/berulang — daftar transaksi berulang
 /hutang — daftar hutang
 /piutang — daftar piutang
 /investasi — ringkasan investasi

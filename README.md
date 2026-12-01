@@ -148,9 +148,37 @@ Perintah berguna:
 
 ```bash
 docker compose logs -f app                 # log aplikasi
-docker compose pull && docker compose up -d --build   # update setelah git pull
+docker compose pull && docker compose up -d   # update (lihat "Update tanpa build" di bawah)
 docker compose exec -it app npm run user:create -- --email kamu@contoh.com --reset   # reset kata sandi
 ```
+
+### Update tanpa build di server
+
+Tiap merge ke `main`, CI (job `publish`) membangun image dan menyimpannya di
+GitHub Container Registry: `ghcr.io/cryptpiks/kasku:latest` (plus tag
+`sha-xxxxxxx` per commit). Server tinggal mengunduh image jadi, jadi tidak
+perlu build Next.js di mesin kecil. Image hanya dibuat untuk `linux/amd64`
+(cek dengan `uname -m` → `x86_64`).
+
+Sekali di server, login ke ghcr dengan token GitHub **classic** yang cuma
+punya izin `read:packages` (buat di https://github.com/settings/tokens/new?scopes=read:packages):
+
+```bash
+docker login ghcr.io -u USERNAME_GITHUB   # tempel token saat diminta password
+```
+
+Setelah itu, update:
+
+```bash
+git pull                                   # ambil docker-compose.yml/Caddyfile terbaru
+docker compose --profile polling pull      # unduh image baru
+docker compose --profile polling up -d     # jalankan ulang (migrasi otomatis)
+docker image prune -f                      # buang image lama
+```
+
+Mau pin ke versi tertentu? Isi `KASKU_IMAGE=ghcr.io/cryptpiks/kasku:sha-xxxxxxx`
+di `.env`. Build lokal tetap bisa dengan `docker compose up -d --build`
+(misalnya untuk fork atau server ARM).
 
 ### HTTPS di jaringan lokal
 

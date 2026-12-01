@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  serverExternalPackages: ["@node-rs/argon2", "@prisma/client", "tesseract.js", "bullmq"],
+  serverExternalPackages: ["@node-rs/argon2", "@prisma/client", "tesseract.js", "bullmq", "unpdf"],
   poweredByHeader: false,
   // Upload foto struk lewat server action (maks. 10 MB + overhead form).
   experimental: { serverActions: { bodySizeLimit: "11mb" } },

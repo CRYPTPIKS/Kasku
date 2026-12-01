@@ -26,7 +26,9 @@ import { cmdAnggaran, cmdDebts, cmdInvestasi, handleFinanceIntent, handlePending
 import { detectQuestion } from "@/lib/parsing/question";
 import { getCategoryPredictor } from "../services/category-model";
 import { handleMultiCallback, startMulti } from "./multi";
-import { answerQuestion, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
+import { handleStatementDocument, isStatementDocument } from "./statement";
+import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./recurring";
+import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
 export interface BotState {
   svc: ServiceContext;
@@ -270,6 +272,17 @@ async function handleText(ctx: BotContext) {
     prisma.categoryMerchantRule.findMany({ where: { householdId: svc.householdId }, select: { merchantKey: true, categoryId: true } }),
     getCategoryPredictor(svc),
   ]);
+  if (
+    await handleRecurringText(ctx, text, {
+      accounts: accounts.map((a) => ({ id: a.id, name: a.name, aliases: a.aliases })),
+      categories: categories.map((c) => ({ id: c.id, name: c.name, kind: c.kind, keywords: c.keywords })),
+      merchantRules: rules,
+      predict: predictor ?? undefined,
+    })
+  ) {
+    await setAwaiting(ctx.state.telegramUserId, null);
+    return;
+  }
   const question = detectQuestion(text, {
     accounts: accounts.map((a) => ({ id: a.id, name: a.name, aliases: a.aliases })),
     categories: categories.map((c) => ({ id: c.id, name: c.name, kind: c.kind, keywords: c.keywords })),
@@ -342,8 +355,9 @@ async function handlePhoto(ctx: BotContext) {
     fileId = largest.file_id;
     size = largest.file_size ?? 0;
   } else if (msg.document) {
+    if (isStatementDocument(msg.document)) return handleStatementDocument(ctx, msg.document);
     if (!msg.document.mime_type?.startsWith("image/")) {
-      return reply(ctx, "Kirim struk sebagai foto (JPG/PNG), ya.");
+      return reply(ctx, "Kirim struk sebagai foto (JPG/PNG), atau mutasi bank sebagai PDF BCA / CSV BRI.");
     }
     fileId = msg.document.file_id;
     size = msg.document.file_size ?? 0;
@@ -379,6 +393,7 @@ async function handleCallback(ctx: BotContext) {
   if (prefix === "pa" && action && id) return handlePendingCallback(ctx, action, id, arg);
   if (prefix === "q" && action) return handleQuestionCallback(ctx, action);
   if (prefix === "mt" && action && id) return handleMultiCallback(ctx, action, id, arg);
+  if (prefix === "rec" && action && id) return handleRecurringCallback(ctx, action, id);
   if (prefix !== "tx" || !action || !id) return ctx.answerCallbackQuery();
   const svc = ctx.state.svc;
 
@@ -534,6 +549,8 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("transaksi", cmdTransaksi);
   bot.command("anggaran", cmdAnggaran);
   bot.command("tren", cmdTren);
+  bot.command(["analisa", "analisis"], cmdAnalisa);
+  bot.command("berulang", cmdBerulang);
   bot.command("hutang", cmdDebts("payable"));
   bot.command("piutang", cmdDebts("receivable"));
   bot.command("investasi", cmdInvestasi);

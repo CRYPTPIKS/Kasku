@@ -29,7 +29,7 @@ export default async function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Total saldo" value={d.balances.net} hint={`${d.accounts.length} rekening`} href="/rekening" big />
+        <StatCard label="Total saldo" value={d.balances.net} hint={d.balances.business ? `Tanpa rekening usaha (${formatRupiah(d.balances.business)})` : `${d.accounts.length} rekening`} href="/rekening" big />
         <StatCard label="Pemasukan bulan ini" value={d.totals.income} tone="income" prev={d.prevTotals.income} />
         <StatCard label="Pengeluaran bulan ini" value={d.totals.expense} tone="expense" prev={d.prevTotals.expense} />
         <StatCard wide label="Selisih kas" value={d.totals.net} hint={d.totals.net >= 0 ? "Surplus" : "Defisit"} />

@@ -8,7 +8,7 @@ import { listTransactions } from "@/server/services/transactions";
 import { transactionFilterSchema } from "@/server/validation/transaction";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { LinkButton } from "@/components/ui/button";
-import { Card, EmptyState, PageHeader } from "@/components/ui/card";
+import { Alert, Card, EmptyState, PageHeader } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: "Transaksi" };
 
@@ -46,6 +46,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
             <a href={`/api/export/transaksi${qs(sp, { page: undefined })}`} className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               Ekspor CSV
             </a>
+            <Link href="/impor" className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              📥 Impor
+            </Link>
             <Link href="/transaksi/struk" className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               🧾 Struk
             </Link>
@@ -53,6 +56,14 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           </>
         }
       />
+
+      {raw.impor && (
+        <div className="mb-4">
+          <Alert tone="green">
+            {raw.impor} transaksi dari mutasi bank tersimpan{raw.lewati ? `, ${raw.lewati} dilewati karena sudah pernah diimpor` : ""}.
+          </Alert>
+        </div>
+      )}
 
       <Card className="mb-4 p-4">
         <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" method="get">

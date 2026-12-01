@@ -37,6 +37,11 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           <p className="font-bold">
             <Money value={totals.net} />
           </p>
+          {accounts.some((a) => a.businessId && !a.isArchived) && (
+            <p className="mt-1 text-xs text-slate-500">
+              Rekening usaha (<Money value={totals.business} tone="plain" />) tidak ikut total
+            </p>
+          )}
         </Card>
       </div>
 
@@ -57,6 +62,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                         <p className="flex items-center gap-2 truncate font-medium">
                           {a.name}
                           {a.isArchived && <Badge>Diarsipkan</Badge>}
+                          {a.businessId && <Badge>Usaha</Badge>}
                         </p>
                         <p className="text-xs text-slate-500">
                           Saldo awal <Money value={a.initialBalance} tone="plain" />

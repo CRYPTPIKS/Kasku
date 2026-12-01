@@ -8,6 +8,7 @@
  *    pukul 07.00–21.00 WIB agar tidak mengganggu malam hari.
  * Dijalankan berkala oleh worker (BullMQ) atau `npm run reminders` lewat cron.
  */
+import type { Prisma } from "@prisma/client";
 import { formatDate, jakartaDayDiff, jakartaParts } from "@/lib/dates";
 import { formatRupiah } from "@/lib/money";
 import type { ServiceContext } from "../context";
@@ -15,11 +16,13 @@ import { prisma } from "../db";
 import { logger } from "../logger";
 import { claimBudgetAlerts, type BudgetAlert } from "../services/budgets";
 import { upcomingDebtDues } from "../services/debts";
+import { pruneImportBatches } from "../services/bank-import";
+import { debtsWithActiveRecurring, generateRecurringDrafts, recurringKeyboard, staleRecurringDrafts } from "../services/recurring";
 import { categoryTrends } from "../services/trends";
 import { esc } from "../telegram/format";
 import { dailySummaryText, dueSummaries, spikeAlertText, weeklySummaryText } from "./summaries";
 
-export type NotificationSender = (chatId: bigint, html: string) => Promise<void>;
+export type NotificationSender = (chatId: bigint, html: string, replyMarkup?: unknown) => Promise<void>;
 
 export const QUIET_START_HOUR = 21;
 export const QUIET_END_HOUR = 7;
@@ -43,7 +46,12 @@ export function budgetAlertText(a: BudgetAlert) {
   return `⚠️ Anggaran <b>${esc(s.name)}</b> sudah terpakai ${pct}%: ${esc(formatRupiah(s.spent))} dari ${esc(formatRupiah(s.amount))}. Sisa ${esc(formatRupiah(s.remaining))}.`;
 }
 
-async function insertNotification(householdId: string, userId: string | null, now: Date, n: { kind: string; title: string; body: string; dedupeKey: string }) {
+async function insertNotification(
+  householdId: string,
+  userId: string | null,
+  now: Date,
+  n: { kind: string; title: string; body: string; dedupeKey: string; replyMarkup?: Prisma.InputJsonValue },
+) {
   await prisma.notification.createMany({
     data: [{ householdId, userId, channel: "telegram", scheduledAt: now, ...n }],
     skipDuplicates: true,
@@ -62,8 +70,29 @@ export async function generateReminders(now = new Date()) {
     if (!ctx) continue;
     const before = await prisma.notification.count({ where: { householdId: h.id } });
 
-    // Cicilan & jatuh tempo hutang/piutang.
-    const dues = await upcomingDebtDues(ctx, 30, now);
+    // Transaksi berulang: draf baru yang jatuh tempo, lalu pengingat sekali untuk draf kemarin dst.
+    for (const d of await generateRecurringDrafts(ctx, now)) {
+      await insertNotification(h.id, ctx.userId, now, {
+        kind: "recurring_due",
+        title: "Transaksi berulang",
+        body: `🔁 <b>${esc(d.name)}</b> jatuh tempo ${esc(formatDate(d.dueAt))}: <b>${esc(formatRupiah(d.amount))}</b>.\nCatat sekarang? Belum masuk saldo sampai kamu tekan <b>Catat</b>.`,
+        dedupeKey: `rec:${d.transactionId}`,
+        replyMarkup: recurringKeyboard(d.transactionId),
+      });
+    }
+    for (const t of await staleRecurringDrafts(ctx, now)) {
+      await insertNotification(h.id, ctx.userId, now, {
+        kind: "recurring_reminder",
+        title: "Transaksi berulang belum dicatat",
+        body: `⏰ <b>${esc(t.description ?? "Transaksi berulang")}</b> ${esc(formatRupiah(Number(t.amount)))} (${esc(formatDate(t.recurringDueAt!))}) belum dikonfirmasi.`,
+        dedupeKey: `rec-remind:${t.id}`,
+        replyMarkup: recurringKeyboard(t.id),
+      });
+    }
+
+    // Cicilan & jatuh tempo hutang/piutang (yang sudah punya transaksi berulang tidak diingatkan dobel).
+    const withRecurring = await debtsWithActiveRecurring(h.id);
+    const dues = (await upcomingDebtDues(ctx, 30, now)).filter((d) => !withRecurring.has(d.debt.id));
     for (const d of dues) {
       const days = jakartaDayDiff(now, d.dueDate);
       if (!d.overdue && days > d.debt.reminderDaysBefore) continue;
@@ -144,7 +173,7 @@ export async function deliverPendingNotifications(send: NotificationSender, now 
       continue;
     }
     try {
-      for (const i of identities) await send(i.chatId!, n.body);
+      for (const i of identities) await send(i.chatId!, n.body, n.replyMarkup ?? undefined);
       await prisma.notification.update({ where: { id: n.id }, data: { status: "sent", sentAt: new Date() } });
       sent++;
     } catch (err) {
@@ -157,6 +186,7 @@ export async function deliverPendingNotifications(send: NotificationSender, now 
 }
 
 export async function runReminders(send: NotificationSender | null, now = new Date()) {
+  await pruneImportBatches(now).catch(() => undefined);
   const created = await generateReminders(now);
   const delivery = send ? await deliverPendingNotifications(send, now) : null;
   return { created, delivery };

@@ -3,6 +3,7 @@
  * "pengeluaran minggu ini", "hutang ke Budi", "hapus yang tadi", dst.
  * Hanya mencocokkan kata kunci; pesan yang berisi nominal tetap dianggap catatan transaksi.
  */
+import { ANALYSIS_TRIGGER, parseAnalysisPeriod, type AnalysisPeriod } from "../analysis-period";
 import { findAmounts } from "./amount";
 import { hasWord, normalizeText, suggestCategory, type ParserAccount, type ParserCategory } from "./transaction-text";
 
@@ -20,6 +21,7 @@ export type Question =
   | { kind: "business"; period: "month" | "last_month" }
   | { kind: "recent" }
   | { kind: "trend"; categoryId: string | null }
+  | { kind: "analysis"; period: AnalysisPeriod }
   | { kind: "help" };
 
 export const PERIOD_LABELS: Record<QuestionPeriod, string> = {
@@ -72,6 +74,9 @@ export function detectQuestion(input: string, ctx: { accounts: ParserAccount[]; 
 
   if (/^(hapus|batal(kan|in)?|undo|cancel)\b/.test(t) && /\b(tadi|terakhir|barusan|td)\b/.test(t)) return { kind: "undo" };
   if (t === "undo") return { kind: "undo" };
+
+  // "analisa bulan lalu", "evaluasi minggu ini", "analisa oktober 2026" (tahun bukan nominal).
+  if (ANALYSIS_TRIGGER.test(t) && t.split(" ").length <= 6) return { kind: "analysis", period: parseAnalysisPeriod(t) };
 
   // Ada nominal → ini catatan transaksi, bukan pertanyaan.
   if (findAmounts(raw).some((a) => a.value >= 100)) return null;

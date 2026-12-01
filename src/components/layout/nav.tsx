@@ -10,6 +10,8 @@ export const NAV_ITEMS = [
   { href: "/rekening", label: "Rekening", icon: "💳" },
   { href: "/kategori", label: "Kategori", icon: "🏷️" },
   { href: "/anggaran", label: "Anggaran", icon: "🎯" },
+  { href: "/berulang", label: "Berulang", icon: "🔁" },
+  { href: "/impor", label: "Impor mutasi", icon: "📥" },
   { href: "/hutang", label: "Hutang & Piutang", icon: "🤝" },
   { href: "/investasi", label: "Investasi", icon: "📈" },
   { href: "/laporan", label: "Laporan", icon: "📊" },

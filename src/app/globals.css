@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+/*
+ * Mode malam. Pilihan disimpan per akun di <html data-theme="system|light|dark">.
+ * "system" ikut setting gelap/terang HP/laptop lewat media query, jadi tanpa kedip
+ * dan tanpa skrip. Varian `dark:` Tailwind juga ikut aturan ini.
+ */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --color-brand-50: #ecfdf5;
@@ -7,6 +23,118 @@
   --color-brand-500: #10b981;
   --color-brand-600: #059669;
   --color-brand-700: #047857;
+  /* Latar kartu/panel (putih di mode terang). */
+  --color-surface: #ffffff;
+}
+
+/*
+ * Palet gelap: skala slate dibalik (teks terang di latar gelap) dan warna muda
+ * (50–200) jadi rona gelap, jadi kelas yang sudah ada otomatis ikut gelap.
+ */
+:root {
+  color-scheme: light;
+  @variant dark {
+    color-scheme: dark;
+    --color-surface: #131c2e;
+    --color-slate-50: #0b1120;
+    --color-slate-100: #1c2740;
+    --color-slate-200: #2a3650;
+    --color-slate-300: #3b4964;
+    --color-slate-400: #64748b;
+    --color-slate-500: #94a3b8;
+    --color-slate-600: #b6c2d3;
+    --color-slate-700: #cbd5e1;
+    --color-slate-800: #e2e8f0;
+    --color-slate-900: #f1f5f9;
+    --color-brand-50: #0f2a24;
+    --color-brand-100: #134e3a;
+    --color-emerald-50: #0f2a24;
+    --color-emerald-200: #1f5f45;
+    --color-green-50: #0f2a1a;
+    --color-red-50: #2d1518;
+    --color-red-200: #5b2128;
+    --color-amber-50: #2b2210;
+    --color-amber-100: #3d2f10;
+    --color-amber-200: #5c4513;
+    --color-sky-50: #0c2533;
+    --color-blue-50: #111f3d;
+    --color-blue-200: #1e3a6b;
+  }
+}
+
+/*
+ * Teks berwarna (angka hijau/merah, label) dibuat lebih terang di mode gelap supaya
+ * tetap kebaca. Sengaja per kelas teks, bukan ubah skala warnanya, biar tombol
+ * hijau/merah dengan teks putih tidak ikut berubah.
+ */
+.text-brand-700,
+.text-emerald-600 {
+  @variant dark {
+    color: #34d399;
+  }
+}
+.text-emerald-700 {
+  @variant dark {
+    color: #6ee7b7;
+  }
+}
+.text-emerald-800,
+.text-green-800 {
+  @variant dark {
+    color: #a7f3d0;
+  }
+}
+.text-red-600 {
+  @variant dark {
+    color: #f87171;
+  }
+}
+.text-red-700 {
+  @variant dark {
+    color: #fca5a5;
+  }
+}
+.text-red-800,
+.text-red-900 {
+  @variant dark {
+    color: #fecaca;
+  }
+}
+.text-amber-700 {
+  @variant dark {
+    color: #fbbf24;
+  }
+}
+.text-amber-800,
+.text-amber-900 {
+  @variant dark {
+    color: #fde68a;
+  }
+}
+.text-sky-700 {
+  @variant dark {
+    color: #7dd3fc;
+  }
+}
+.text-blue-900 {
+  @variant dark {
+    color: #bfdbfe;
+  }
+}
+
+/* Ikon tombol 🌙/☀: 🌙 saat terang, ☀ saat gelap. */
+.theme-icon-dark {
+  display: none;
+}
+.theme-icon-light {
+  @variant dark {
+    display: none;
+  }
+}
+.theme-icon-dark {
+  @variant dark {
+    display: inline;
+  }
 }
 
 html {
@@ -23,12 +151,12 @@ body {
 
 @layer components {
   .input {
-    @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none disabled:bg-slate-100 sm:text-sm;
+    @apply block w-full rounded-lg border border-slate-300 bg-surface px-3 py-2.5 text-base text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 focus:outline-none disabled:bg-slate-100 sm:text-sm;
   }
   .label {
     @apply mb-1 block text-sm font-medium text-slate-700;
   }
   .card {
-    @apply rounded-2xl border border-slate-200 bg-white shadow-sm;
+    @apply rounded-2xl border border-slate-200 bg-surface shadow-sm;
   }
 }

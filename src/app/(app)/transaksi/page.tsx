@@ -43,13 +43,13 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         description={`${result.total.toLocaleString("id-ID")} transaksi`}
         actions={
           <>
-            <a href={`/api/export/transaksi${qs(sp, { page: undefined })}`} className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            <a href={`/api/export/transaksi${qs(sp, { page: undefined })}`} className="inline-flex items-center rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               Ekspor CSV
             </a>
-            <Link href="/impor" className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            <Link href="/impor" className="inline-flex items-center rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               📥 Impor
             </Link>
-            <Link href="/transaksi/struk" className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            <Link href="/transaksi/struk" className="inline-flex items-center rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               🧾 Struk
             </Link>
             <LinkButton href="/transaksi/baru">+ Catat</LinkButton>
@@ -105,7 +105,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
             </select>
           )}
           <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
-            <button className="flex-1 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Terapkan</button>
+            <button className="flex-1 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900 dark:bg-slate-300 dark:hover:bg-slate-400">Terapkan</button>
             {hasFilter && (
               <Link href="/transaksi" className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
                 Reset
@@ -139,7 +139,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       {result.pageCount > 1 && (
         <nav className="mt-4 flex items-center justify-between text-sm" aria-label="Halaman">
           {result.page > 1 ? (
-            <Link className="rounded-lg border border-slate-300 bg-white px-3 py-2" href={`/transaksi${qs(sp, { page: String(result.page - 1) })}`}>
+            <Link className="rounded-lg border border-slate-300 bg-surface px-3 py-2" href={`/transaksi${qs(sp, { page: String(result.page - 1) })}`}>
               ← Sebelumnya
             </Link>
           ) : (
@@ -149,7 +149,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
             Halaman {result.page} dari {result.pageCount}
           </span>
           {result.page < result.pageCount ? (
-            <Link className="rounded-lg border border-slate-300 bg-white px-3 py-2" href={`/transaksi${qs(sp, { page: String(result.page + 1) })}`}>
+            <Link className="rounded-lg border border-slate-300 bg-surface px-3 py-2" href={`/transaksi${qs(sp, { page: String(result.page + 1) })}`}>
               Berikutnya →
             </Link>
           ) : (

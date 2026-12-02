@@ -21,6 +21,12 @@ datasource db {
 // Pengguna & akses
 // ---------------------------------------------------------------------------
 
+enum ThemePreference {
+  system
+  light
+  dark
+}
+
 enum HouseholdRole {
   owner
   admin
@@ -98,6 +104,8 @@ model User {
   twoFactorSecret        String? // terenkripsi saat fitur aktif
   twoFactorRecoveryCodes String[]  @default([])
   lastLoginAt            DateTime? @db.Timestamptz(3)
+  // Tema dashboard per akun: ikut sistem (default), terang, atau gelap.
+  themePreference        ThemePreference @default(system)
   createdAt              DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
 

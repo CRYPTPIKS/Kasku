@@ -36,7 +36,7 @@ export function TradeForm({
             ["interest", "Bunga/kupon"],
           ] as const
         ).map(([k, label]) => (
-          <label key={k} className={`cursor-pointer rounded-md px-3 py-1.5 text-center ${kind === k ? "bg-white shadow-sm" : "text-slate-600"}`}>
+          <label key={k} className={`cursor-pointer rounded-md px-3 py-1.5 text-center ${kind === k ? "bg-surface shadow-sm" : "text-slate-600"}`}>
             <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} className="sr-only" />
             {label}
           </label>

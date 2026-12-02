@@ -59,15 +59,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             </label>
             <input id="to" name="to" type="date" className="input" defaultValue={range.toInput} />
           </div>
-          <button className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-medium text-white">Terapkan</button>
+          <button className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-medium text-white dark:bg-slate-300">Terapkan</button>
           <div className="ml-auto flex flex-wrap gap-2 text-sm">
-            <a className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-medium hover:bg-slate-50" href={`/api/export/arus-kas?${q}`}>
+            <a className="rounded-lg border border-slate-300 bg-surface px-3 py-2 font-medium hover:bg-slate-50" href={`/api/export/arus-kas?${q}`}>
               CSV arus kas
             </a>
-            <a className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-medium hover:bg-slate-50" href={`/api/export/kategori?${q}`}>
+            <a className="rounded-lg border border-slate-300 bg-surface px-3 py-2 font-medium hover:bg-slate-50" href={`/api/export/kategori?${q}`}>
               CSV per kategori
             </a>
-            <a className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-medium hover:bg-slate-50" href={`/api/export/transaksi?${q}&status=confirmed`}>
+            <a className="rounded-lg border border-slate-300 bg-surface px-3 py-2 font-medium hover:bg-slate-50" href={`/api/export/transaksi?${q}&status=confirmed`}>
               CSV transaksi
             </a>
           </div>

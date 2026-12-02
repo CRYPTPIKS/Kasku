@@ -11,6 +11,7 @@ import { SESSION_COOKIE } from "@/server/auth/session";
 import { runAction, type ActionState } from "@/server/action-result";
 import { createInvite, removeMember } from "@/server/services/family";
 import { formatDateTime } from "@/lib/dates";
+import { setThemePreference } from "@/server/services/preferences";
 
 export async function changePasswordAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { user } = await requireUser();
@@ -81,5 +82,16 @@ export async function removeMemberAction(_prev: ActionState, fd: FormData): Prom
     return { ok: true, message: "Anggota dikeluarkan. Akses dashboard & bot-nya dicabut." };
   });
   revalidatePath("/pengaturan");
+  return res;
+}
+
+/** Mode malam: simpan pilihan tema untuk akun yang sedang login. */
+export async function setThemeAction(theme: string): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const res = await runAction(async () => {
+    await setThemePreference(ctx, theme);
+    return { ok: true };
+  });
+  revalidatePath("/", "layout");
   return res;
 }

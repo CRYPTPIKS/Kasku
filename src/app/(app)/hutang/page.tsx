@@ -57,7 +57,7 @@ export default async function DebtsPage({ searchParams }: { searchParams: Promis
           <Link
             key={t.key}
             href={`/hutang?tab=${t.key}`}
-            className={`flex-1 rounded-md px-3 py-1.5 text-center ${t.key === tab.key ? "bg-white shadow-sm" : "text-slate-600"}`}
+            className={`flex-1 rounded-md px-3 py-1.5 text-center ${t.key === tab.key ? "bg-surface shadow-sm" : "text-slate-600"}`}
           >
             {t.label}
           </Link>

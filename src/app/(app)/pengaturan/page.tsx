@@ -11,6 +11,8 @@ import { createInviteAction, removeMemberAction, retrainCategoryModelAction, set
 import { isOwner } from "@/server/access";
 import { activeInvite, listMembers } from "@/server/services/family";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui/card";
+import { ThemePicker } from "@/components/layout/theme-toggle";
+import { parseThemePreference } from "@/lib/theme";
 
 export const metadata: Metadata = { title: "Pengaturan" };
 
@@ -53,6 +55,13 @@ export default async function SettingsPage() {
             </dd>
           </div>
         </dl>
+      </Card>
+      <Card>
+        <CardHeader title="Tampilan" subtitle="Mode malam. Pilihan ini cuma berlaku untuk akun ini, anggota lain bisa beda." />
+        <div className="p-4 sm:p-5">
+          <ThemePicker initial={parseThemePreference(user.themePreference)} />
+          <p className="mt-2 text-xs text-slate-500">&quot;Ikut sistem&quot; = otomatis gelap kalau HP/laptop lagi mode gelap. Tombol 🌙/☀️ di menu juga bisa dipakai.</p>
+        </div>
       </Card>
       <Card>
         <CardHeader title="Keamanan" />

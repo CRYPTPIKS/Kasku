@@ -107,7 +107,7 @@ export function TransactionForm({
               type="button"
               onClick={() => setType(t.value)}
               className={`rounded-lg border px-3 py-2 text-sm font-medium ${
-                type === t.value ? "border-brand-600 bg-brand-50 text-brand-700" : "border-slate-300 bg-white text-slate-700"
+                type === t.value ? "border-brand-600 bg-brand-50 text-brand-700" : "border-slate-300 bg-surface text-slate-700"
               }`}
             >
               {t.label}
@@ -254,7 +254,7 @@ export function TransactionForm({
         </div>
       )}
 
-      <details className="group rounded-xl border border-slate-200 bg-white" open={Boolean(initial.merchant || initial.note || initial.tags)}>
+      <details className="group rounded-xl border border-slate-200 bg-surface" open={Boolean(initial.merchant || initial.note || initial.tags)}>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">Detail tambahan</summary>
         <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2">
           <div>

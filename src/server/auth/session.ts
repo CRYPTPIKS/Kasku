@@ -38,6 +38,7 @@ export async function validateSessionToken(token: string | undefined | null) {
           name: true,
           isActive: true,
           twoFactorEnabled: true,
+          themePreference: true,
           memberships: { select: { householdId: true, role: true }, orderBy: { createdAt: "asc" }, take: 1 },
         },
       },

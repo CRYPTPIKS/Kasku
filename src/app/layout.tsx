@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { getCurrentSession } from "@/server/auth/current";
+import { parseThemePreference } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: { default: "Kasku", template: "%s · Kasku" },
@@ -10,12 +12,18 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#059669",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#059669" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1120" },
+  ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Tema per akun; sebelum login (halaman masuk) ikut setting sistem.
+  const session = await getCurrentSession();
+  const theme = parseThemePreference(session?.user.themePreference);
   return (
-    <html lang="id">
+    <html lang="id" data-theme={theme} suppressHydrationWarning>
       <body className="min-h-dvh">{children}</body>
     </html>
   );

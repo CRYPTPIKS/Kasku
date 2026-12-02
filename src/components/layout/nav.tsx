@@ -63,8 +63,8 @@ export function BottomNav({ isOwner = true }: { isOwner?: boolean }) {
   return (
     <>
       {open && (
-        <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" onClick={() => setOpen(false)}>
-          <div className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-4 pb-24" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden dark:bg-black/60" onClick={() => setOpen(false)}>
+          <div className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-surface p-4 pb-24" onClick={(e) => e.stopPropagation()}>
             <div className="grid grid-cols-3 gap-2">
               {itemsFor(isOwner).map((item) => (
                 <Link
@@ -85,7 +85,7 @@ export function BottomNav({ isOwner = true }: { isOwner?: boolean }) {
           </div>
         </div>
       )}
-      <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
         <div className="grid grid-cols-5">
           {main.map((item) =>
             item.primary ? (

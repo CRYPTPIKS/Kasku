@@ -43,7 +43,7 @@ export function ConfirmButton({
       </button>
       <dialog
         ref={dialogRef}
-        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40"
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/40 dark:backdrop:bg-black/60"
         onClose={() => setError(null)}
       >
         <div className="p-5">

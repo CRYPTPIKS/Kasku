@@ -272,11 +272,11 @@ function StatCard({
   const diff = prev !== undefined && prev > 0 ? (value - prev) / prev : null;
   const body = (
     <div className={`card h-full p-4 ${wide ? "col-span-2 lg:col-span-1" : ""} ${big ? "col-span-2 bg-gradient-to-br from-brand-600 to-brand-700 text-white lg:col-span-1" : ""}`}>
-      <p className={`text-xs font-medium ${big ? "text-brand-100" : "text-slate-500"}`}>{label}</p>
+      <p className={`text-xs font-medium ${big ? "text-white/80" : "text-slate-500"}`}>{label}</p>
       <p className={`mt-1 text-lg font-bold sm:text-xl ${big ? "" : tone === "income" ? "text-emerald-600" : tone === "expense" ? "text-red-600" : ""}`}>
         <Money value={value} tone={big || tone ? "plain" : "auto"} />
       </p>
-      {hint && <p className={`mt-0.5 text-xs ${big ? "text-brand-100" : "text-slate-500"}`}>{hint}</p>}
+      {hint && <p className={`mt-0.5 text-xs ${big ? "text-white/80" : "text-slate-500"}`}>{hint}</p>}
       {diff !== null && (
         <p className="mt-0.5 text-xs text-slate-500">
           {diff >= 0 ? "▲" : "▼"} {Math.abs(Math.round(diff * 100))}% dari bulan lalu

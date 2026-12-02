@@ -398,6 +398,10 @@ webhook dengan `telegram:webhook -- set`.
 
 ## Backup & restore
 
+Panduan lanjutan: [backup offsite terenkripsi](docs/BACKUP-OFFSITE.md),
+[pulihkan backup ke versi berbeda](docs/RESTORE-ANTAR-VERSI.md), dan
+[akses internet lewat Cloudflare Tunnel](docs/CLOUDFLARE-TUNNEL.md).
+
 **Otomatis:** layanan `backup` membuat `backups/kasku-YYYYmmdd-HHMMSS.dump`
 setiap hari pukul 02.00 WIB (dan sekali saat pertama kali jalan), dan
 menghapus file lebih tua dari `BACKUP_KEEP_DAYS` hari. Salin folder

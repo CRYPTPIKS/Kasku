@@ -31,7 +31,7 @@ import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./rec
 import { cmdAkun, cmdDapur, cmdDompet, cmdUndang, expenseDefaults, handleWalletCallback, handleWalletText, joinWithInvite } from "./family";
 import { INVITE_CODE_RE } from "../services/family";
 import { SIGNUP_CODE_RE } from "../services/signup";
-import { cmdKodeDaftar, joinWithSignup } from "./signup";
+import { cmdKodeDaftar, cmdPrivasi, joinWithSignup } from "./signup";
 import { categoryVisibleWhere } from "../access";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
@@ -565,6 +565,11 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
     const from = ctx.from;
     if (!from || from.is_bot) return;
     if (ctx.chat && ctx.chat.type !== "private") return;
+    // Catatan privasi boleh dibaca siapa saja, termasuk calon peserta sebelum daftar.
+    if (/^\/privasi(@\w+)?\s*$/.test(ctx.message?.text ?? "")) {
+      await cmdPrivasi(ctx);
+      return;
+    }
     // Anggota keluarga yang bergabung lewat kode undangan tidak perlu masuk whitelist.
     const known = await prisma.telegramIdentity.findUnique({ where: { telegramUserId: BigInt(from.id) }, select: { id: true } });
     const invite = known ? null : INVITE_CODE_RE.exec(ctx.message?.text ?? "");
@@ -581,7 +586,7 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
     if (!known && !allowedUserIds.has(String(from.id))) {
       logger.warn("Pesan Telegram dari pengguna tidak diizinkan diabaikan", { telegramUserId: String(from.id) });
       if (ctx.message?.text?.startsWith("/start")) {
-        await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang pasangan, kirim kode undangannya (KSK-…). Kalau dapat kode daftar dari admin, kirim kodenya (KSD-…).");
+        await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang pasangan, kirim kode undangannya (KSK-…). Kalau dapat kode daftar dari admin, kirim kodenya (KSD-…). Soal data: /privasi");
       }
       return;
     }
@@ -590,7 +595,11 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
       await ctx.reply("Akun dashboard belum dibuat. Buat pengguna pemilik terlebih dahulu (lihat README).");
       return;
     }
-    ctx.state = identity;
+    if (identity.disabled) {
+      await ctx.reply("Akun keluargamu sedang dinonaktifkan admin. Datamu tetap aman. Hubungi admin Kasku kalau mau diaktifkan lagi.");
+      return;
+    }
+    ctx.state = { svc: identity.svc, telegramUserId: identity.telegramUserId };
     await next();
   });
 

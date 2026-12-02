@@ -7,6 +7,8 @@
  */
 import type { Context } from "grammy";
 import { formatDateTime } from "@/lib/dates";
+import { privacySections } from "@/lib/privacy";
+import { env } from "../env";
 import { isRateLimited, recordFailure } from "../auth/rate-limit";
 import { toErrorPayload } from "../errors";
 import { createSetupLink } from "../services/family";
@@ -41,7 +43,7 @@ export async function joinWithSignup(ctx: Context, code: string) {
         "",
         `Buat login dashboard web, atur email & kata sandi di sini (berlaku 24 jam, sekali pakai):\n${esc(link)}`,
         "",
-        "Ketik /bantuan untuk contoh lainnya.",
+        "Ketik /bantuan untuk contoh lainnya. Soal keamanan datamu: /privasi",
       ].join("\n"),
       HTML,
     );
@@ -70,4 +72,18 @@ export async function cmdKodeDaftar(ctx: BotContext) {
     ].join("\n"),
     HTML,
   );
+}
+
+/** Teks /privasi (sama isinya dengan halaman /privasi). Boleh dibaca siapa pun, termasuk calon peserta. */
+export function privacyText(): string {
+  const out = ["🔒 <b>Privasi di Kasku</b>"];
+  for (const s of privacySections(process.env.KASKU_ADMIN_CONTACT)) {
+    out.push("", `<b>${esc(s.title)}</b>`, ...s.points.map((p) => `• ${esc(p)}`));
+  }
+  out.push("", `Versi lengkap: ${esc(env().APP_URL.replace(/\/$/, ""))}/privasi`);
+  return out.join("\n");
+}
+
+export async function cmdPrivasi(ctx: Context) {
+  return ctx.reply(privacyText(), { ...HTML, link_preview_options: { is_disabled: true } });
 }

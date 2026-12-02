@@ -39,7 +39,8 @@ export async function validateSessionToken(token: string | undefined | null) {
           isActive: true,
           twoFactorEnabled: true,
           themePreference: true,
-          memberships: { select: { householdId: true, role: true }, orderBy: { createdAt: "asc" }, take: 1 },
+          isPlatformAdmin: true,
+          memberships: { select: { householdId: true, role: true, household: { select: { disabledAt: true } } }, orderBy: { createdAt: "asc" }, take: 1 },
         },
       },
     },
@@ -50,6 +51,8 @@ export async function validateSessionToken(token: string | undefined | null) {
     return null;
   }
   if (!session.verified) return null;
+  // Keluarga yang dinonaktifkan admin server: sesi dianggap tidak ada (data tetap utuh).
+  if (session.user.memberships[0]?.household.disabledAt) return null;
   // Perbarui lastSeenAt paling sering tiap 5 menit.
   if (Date.now() - session.lastSeenAt.getTime() > 5 * 60 * 1000) {
     await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }).catch(() => undefined);

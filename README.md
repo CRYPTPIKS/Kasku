@@ -358,6 +358,15 @@ Peserta membuka bot lalu mengirim kodenya. Mereka jadi pemilik keluarganya sendi
 (kategori bawaan + rekening contoh), dapat tautan atur login dashboard, dan bisa
 mengundang pasangannya dengan `/undang` (kode `KSK-`, masuk ke keluarga peserta itu).
 
+**Panel admin server** (`/admin`, cuma muncul untuk admin server): bikin & cabut kode
+daftar, lihat daftar keluarga (anggota, jumlah catatan, aktif terakhir — tanpa nominal
+atau isi transaksi), dan nonaktifkan/aktifkan lagi keluarga. Keluarga nonaktif tidak bisa
+pakai bot, login, maupun dapat pengingat; datanya tetap ada.
+
+**Catatan privasi** untuk peserta ada di halaman publik `/privasi` dan perintah bot
+`/privasi` (bisa dibaca sebelum daftar). Isi `KASKU_ADMIN_CONTACT` di `.env` supaya
+peserta tahu harus menghubungi siapa untuk berhenti atau minta datanya dihapus.
+
 ### Production: webhook
 
 Webhook butuh `APP_URL` HTTPS yang bisa diakses Telegram dari internet.

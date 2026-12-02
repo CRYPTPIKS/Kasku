@@ -10,7 +10,7 @@ import type { ServiceContext } from "../context";
 export async function resolveIdentity(
   from: TelegramUser,
   chatId: number | undefined,
-): Promise<{ svc: ServiceContext; telegramUserId: bigint } | null> {
+): Promise<{ svc: ServiceContext; telegramUserId: bigint; disabled: boolean } | null> {
   const telegramUserId = BigInt(from.id);
   let identity = await prisma.telegramIdentity.findUnique({ where: { telegramUserId } });
   if (!identity) {
@@ -35,10 +35,12 @@ export async function resolveIdentity(
   const membership = await prisma.householdMember.findFirst({
     where: { userId: identity.userId },
     orderBy: { createdAt: "asc" },
+    include: { household: { select: { disabledAt: true } } },
   });
   if (!membership) return null;
   return {
     telegramUserId,
+    disabled: Boolean(membership.household.disabledAt),
     svc: { householdId: membership.householdId, userId: identity.userId, role: membership.role, source: "telegram" },
   };
 }

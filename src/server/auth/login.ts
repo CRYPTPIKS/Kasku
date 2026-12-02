@@ -18,6 +18,10 @@ export async function login(input: { email: string; password: string; ip?: strin
     recordFailure(key);
     throw new AppError("Email atau kata sandi salah.", "unauthorized");
   }
+  const membership = await prisma.householdMember.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "asc" }, select: { household: { select: { disabledAt: true } } } });
+  if (membership?.household.disabledAt) {
+    throw new AppError("Akun keluargamu sedang dinonaktifkan admin. Hubungi admin Kasku ya.", "forbidden");
+  }
   clearFailures(key);
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   return createSession(user.id, { ipAddress: input.ip, userAgent: input.userAgent });

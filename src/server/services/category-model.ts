@@ -108,7 +108,7 @@ export async function trainCategoryModel(householdId: string) {
 
 /** Latih ulang semua rumah tangga (dipakai job malam). */
 export async function trainAllCategoryModels() {
-  const households = await prisma.household.findMany({ where: { smartCategoryEnabled: true }, select: { id: true } });
+  const households = await prisma.household.findMany({ where: { smartCategoryEnabled: true, disabledAt: null }, select: { id: true } });
   const results = [];
   for (const h of households) {
     try {

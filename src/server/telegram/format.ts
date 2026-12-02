@@ -143,5 +143,6 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /dompet — Dapur, dompet pribadi & total pasangan
 /undang — kode undangan anggota keluarga (pemilik)
 /akun — tautan atur login dashboard
+/privasi — siapa yang bisa lihat datamu
 /batal — batalkan input yang sedang berjalan
 /bantuan — pesan ini`;

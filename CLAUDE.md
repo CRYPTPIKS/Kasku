@@ -18,8 +18,9 @@ Kasku = pencatat keuangan keluarga self-hosted: dashboard web (Next.js App Route
 ```
 src/app/(app)/<fitur>/     halaman dashboard + actions.ts (server action) per fitur:
                            transaksi, rekening, kategori, anggaran, hutang, investasi,
-                           usaha, berulang, impor, laporan, pengaturan
+                           usaha, berulang, impor, laporan, pengaturan, admin (admin server)
 src/app/atur-akun/         halaman publik: anggota baru atur email & kata sandi (tautan dari bot)
+src/app/privasi/           halaman publik: catatan privasi peserta (isi dari lib/privacy.ts, sama dengan /privasi bot)
 src/app/api/               route handler: telegram/webhook, export/*, health, transactions
 src/components/            tampilan saja (ui/, transactions/, reports/, ...), tanpa logika bisnis
 src/lib/                   fungsi murni tanpa I/O (gampang dites)
@@ -35,7 +36,8 @@ src/server/
                            category-model, notification-settings, dashboard, networth,
                            family (undangan anggota, dompet Pribadi, total pasangan),
                            dapur (total/rincian/anggaran Dapur bersama + peringatan),
-                           signup (kode daftar KSD- → keluarga BARU, admin server)
+                           signup (kode daftar KSD- → keluarga BARU, admin server),
+                           admin (panel /admin: daftar keluarga tanpa nominal, nonaktifkan)
   telegram/                bot: bot.ts (setup), handlers.ts (registerHandlers), commands.ts,
                            multi.ts (multi-transaksi), questions.ts (tanya jawab), recurring.ts,
                            statement.ts (impor mutasi via bot), format.ts (format pesan),

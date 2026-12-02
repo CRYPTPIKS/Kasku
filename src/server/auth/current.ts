@@ -34,6 +34,13 @@ export async function requireOwnerUser() {
   return r;
 }
 
+/** Panel admin server (versi publik): selain admin server dapat 404. */
+export async function requirePlatformAdminUser() {
+  const r = await requireUser();
+  if (!r.user.isPlatformAdmin) notFound();
+  return r;
+}
+
 /** Untuk route handler API: kembalikan null alih-alih redirect. */
 export async function getApiContext(): Promise<ServiceContext | null> {
   const session = await getCurrentSession();

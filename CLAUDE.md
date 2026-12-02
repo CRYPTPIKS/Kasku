@@ -7,6 +7,7 @@ Kasku = pencatat keuangan keluarga self-hosted: dashboard web (Next.js App Route
 - **Bahasa**: semua teks UI, pesan bot, dan pesan error pakai bahasa Indonesia santai. Komentar kode juga bahasa Indonesia.
 - **Rekening usaha**: rekening yang punya `businessId` (BRI = rekening usaha) **tidak ikut** total saldo pribadi/kekayaan bersih; ditampilkan terpisah (lihat `services/accounts.ts`, `services/businesses.ts`, `services/networth.ts`).
 - **Privasi anggota keluarga** (`server/access.ts`): pemilik (Rafa, role owner) + anggota (istri, role member). Rekening/dompet cuma kelihatan rinci ke pemiliknya (`Account.ownerUserId`), kecuali `shared`. Transaksi kelihatan kalau salah satu rekeningnya kelihatan, atau kalau pengeluaran bertanda Dapur (nama rekening pasangan disamarkan). Pasangan cuma lihat TOTAL (`services/family.ts` → `familySummary`). Usaha, hutang, investasi, impor mutasi, pengaturan bot & anggota = `requireOwner`. **Setiap query baru ke Transaction/Account/Budget/Category/Receipt wajib pakai filter `*VisibleWhere(ctx)`** — tegakkan di service, bukan cuma di UI.
+- **Banyak keluarga** (`services/signup.ts`): `TELEGRAM_ALLOWED_USER_IDS` cuma pemilik instalasi (tertaut ke admin server `User.isPlatformAdmin`). Peserta publik daftar pakai kode `KSD-` → household baru sendiri. Data antar household tidak boleh bocor; tes di `tests/integration/multi-keluarga.test.ts` wajib ikut diperbarui kalau nambah fitur/query baru. Migrasi harus kompatibel mundur (cuma menambah) supaya backup lama bisa dipulihkan ke versi baru.
 - **Dapur = label, bukan dompet** (`services/dapur.ts`): pengeluaran bertanda `Transaction.dapur` (otomatis dari `Category.dapur`, atau manual lewat `dapurOverride`) = belanja bersama. Uangnya tetap dari rekening asli (tanpa saldo Dapur); total, rincian & anggaran total Dapur/bulan (`Household.dapurBudget`) kelihatan berdua.
 - **Server kecil** (RAM 1,9 GB, 2 core, tanpa GPU): jangan tambah LLM lokal, AI cloud berbayar, atau dependensi/proses berat. "Pintar" = aturan + model ringan (`lib/ml/category-model.ts`).
 - **Data pribadi**: file mutasi bank asli jangan pernah di-commit. Tes pakai contoh anonim di `tests/fixtures/mutasi.ts`.
@@ -33,11 +34,13 @@ src/server/
                            businesses, reports, trends, analysis, recurring, bank-import,
                            category-model, notification-settings, dashboard, networth,
                            family (undangan anggota, dompet Pribadi, total pasangan),
-                           dapur (total/rincian/anggaran Dapur bersama + peringatan)
+                           dapur (total/rincian/anggaran Dapur bersama + peringatan),
+                           signup (kode daftar KSD- → keluarga BARU, admin server)
   telegram/                bot: bot.ts (setup), handlers.ts (registerHandlers), commands.ts,
                            multi.ts (multi-transaksi), questions.ts (tanya jawab), recurring.ts,
                            statement.ts (impor mutasi via bot), format.ts (format pesan),
-                           family.ts (kode undangan, /undang /akun /dompet /dapur, transfer ke dompet)
+                           family.ts (kode undangan, /undang /akun /dompet /dapur, transfer ke dompet),
+                           signup.ts (daftar keluarga baru pakai KSD-, /kodedaftar)
   notifications/           reminders.ts, summaries.ts (ringkasan harian/mingguan), telegram-sender.ts
   receipts/ + queue/       OCR struk (tesseract/http/mock) lewat antrean BullMQ
   import/read-statement.ts baca file mutasi → parser di lib/import
@@ -50,7 +53,7 @@ src/worker/index.ts        worker: OCR struk, pengingat tiap 15 menit, ringkasan
                            mingguan Minggu 19.00, latih model kategori tiap malam 02.00 WIB
 prisma/                    schema.prisma, migrations/ (nama: YYYYMMDDHHMMSS_<topik>), seed.ts
 scripts/                   update.sh (update aman + backup + rollback), backup.sh, restore.sh,
-                           create-user.ts, telegram-polling.ts, demo-data.ts
+                           create-user.ts, signup-code.ts, telegram-polling.ts, demo-data.ts
 tests/unit/ tests/integration/   vitest; integration butuh Postgres (telegram-harness.ts buat tes bot)
 docker-compose.yml         db, app, worker, bot (profil polling), redis, caddy, backup
 ```

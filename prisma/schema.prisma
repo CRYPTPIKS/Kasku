@@ -50,9 +50,12 @@ model Household {
   spikeMinAmount       Int      @default(100000)
   // Anggaran total Dapur per bulan (bersama, kelihatan semua anggota). null = belum diatur.
   dapurBudget          Decimal? @db.Decimal(18, 2)
+  // Kode daftar yang dipakai saat keluarga ini mendaftar sendiri (null = dibuat admin/skrip).
+  signupCodeId         String?
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
 
+  signupCode            SignupCode?            @relation(fields: [signupCodeId], references: [id], onDelete: SetNull)
   members               HouseholdMember[]
   accounts              Account[]
   accountTypes          AccountType[]
@@ -94,20 +97,23 @@ model CategoryModel {
 }
 
 model User {
-  id                     String    @id @default(cuid())
-  email                  String    @unique
+  id                     String          @id @default(cuid())
+  email                  String          @unique
   name                   String
   passwordHash           String
-  isActive               Boolean   @default(true)
+  isActive               Boolean         @default(true)
   // Disiapkan untuk autentikasi dua langkah (TOTP) di masa depan.
-  twoFactorEnabled       Boolean   @default(false)
+  twoFactorEnabled       Boolean         @default(false)
   twoFactorSecret        String? // terenkripsi saat fitur aktif
-  twoFactorRecoveryCodes String[]  @default([])
-  lastLoginAt            DateTime? @db.Timestamptz(3)
+  twoFactorRecoveryCodes String[]        @default([])
+  lastLoginAt            DateTime?       @db.Timestamptz(3)
   // Tema dashboard per akun: ikut sistem (default), terang, atau gelap.
   themePreference        ThemePreference @default(system)
-  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+  // Admin server (pengelola instance): boleh bikin kode daftar keluarga baru.
+  // Beda dengan peran owner yang cuma berlaku di dalam satu keluarga.
+  isPlatformAdmin        Boolean         @default(false)
+  createdAt              DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime        @updatedAt @db.Timestamptz(3)
 
   memberships         HouseholdMember[]
   sessions            Session[]
@@ -153,6 +159,27 @@ model HouseholdInvite {
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId, createdAt])
+}
+
+// Kode daftar keluarga BARU (versi publik/uji coba). Dibuat admin server; orang baru
+// mengirim kode ini ke bot → dapat household sendiri (terpisah dari keluarga lain).
+// Yang disimpan hanya hash kodenya.
+model SignupCode {
+  id          String    @id @default(cuid())
+  codeHash    String    @unique
+  // Catatan admin, mis. "Uji coba Desember".
+  label       String
+  // Berapa keluarga yang boleh daftar pakai kode ini.
+  maxUses     Int       @default(1)
+  usedCount   Int       @default(0)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  createdById String?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  households Household[]
+
+  @@index([createdAt])
 }
 
 // Tautan sekali pakai untuk mengatur email & kata sandi dashboard (anggota baru dari bot).
@@ -281,17 +308,17 @@ model AccountType {
 }
 
 model Account {
-  id                 String   @id @default(cuid())
+  id                 String      @id @default(cuid())
   householdId        String
   accountTypeId      String
   name               String
   // Nama pendek / alias untuk dikenali parser Telegram (mis. "bca", "gopay").
-  aliases            String[] @default([])
+  aliases            String[]    @default([])
   institution        String?
   accountNumberLast4 String?
-  initialBalance     Decimal  @default(0) @db.Decimal(18, 2)
+  initialBalance     Decimal     @default(0) @db.Decimal(18, 2)
   // Untuk kartu kredit: limit kredit.
-  creditLimit        Decimal? @db.Decimal(18, 2)
+  creditLimit        Decimal?    @db.Decimal(18, 2)
   color              String?
   // Rekening milik usaha: isinya tidak masuk laporan pribadi.
   businessId         String?
@@ -301,10 +328,10 @@ model Account {
   // Rekening/dompet bersama: rincian kelihatan semua anggota (mis. Dapur).
   shared             Boolean     @default(false)
   walletKind         WalletKind?
-  isArchived         Boolean  @default(false)
-  sortOrder          Int      @default(0)
-  createdAt          DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  isArchived         Boolean     @default(false)
+  sortOrder          Int         @default(0)
+  createdAt          DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
 
   household     Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
   accountType   AccountType     @relation(fields: [accountTypeId], references: [id])

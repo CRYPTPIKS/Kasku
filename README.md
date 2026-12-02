@@ -335,6 +335,29 @@ npx prisma studio                       # lihat data
 4. Pastikan akun dashboard pemilik sudah dibuat. Akun Telegram yang diizinkan
    otomatis ditautkan ke pemilik saat pertama kali mengirim pesan.
 
+### Banyak keluarga di satu server (versi publik/uji coba)
+
+`TELEGRAM_ALLOWED_USER_IDS` cuma untuk **pemilik instalasi**: ID di situ otomatis
+tersambung ke keluarga pemilik. Jangan pernah masukkan ID peserta lain ke situ.
+
+Peserta baru daftar pakai **kode daftar** `KSD-XXXXXX`, dan tiap kode menghasilkan
+keluarga (household) baru yang datanya terpisah total:
+
+```bash
+# dari server (kode cuma tampil sekali)
+docker compose exec -it app npm run signup:code -- --label "Uji coba Desember" --uses 5 --days 14
+docker compose exec -it app npm run signup:code -- --list
+docker compose exec -it app npm run signup:code -- --revoke <id>
+```
+
+Atau dari bot, khusus admin server: `/kodedaftar [jumlah] [catatan]`, mis.
+`/kodedaftar 5 Teman kantor`. Admin server = pemilik keluarga pertama
+(`User.isPlatformAdmin`, diisi otomatis oleh migrasi/`user:create`).
+
+Peserta membuka bot lalu mengirim kodenya. Mereka jadi pemilik keluarganya sendiri
+(kategori bawaan + rekening contoh), dapat tautan atur login dashboard, dan bisa
+mengundang pasangannya dengan `/undang` (kode `KSK-`, masuk ke keluarga peserta itu).
+
 ### Production: webhook
 
 Webhook butuh `APP_URL` HTTPS yang bisa diakses Telegram dari internet.

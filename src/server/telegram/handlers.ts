@@ -30,6 +30,8 @@ import { handleStatementDocument, isStatementDocument } from "./statement";
 import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./recurring";
 import { cmdAkun, cmdDapur, cmdDompet, cmdUndang, expenseDefaults, handleWalletCallback, handleWalletText, joinWithInvite } from "./family";
 import { INVITE_CODE_RE } from "../services/family";
+import { SIGNUP_CODE_RE } from "../services/signup";
+import { cmdKodeDaftar, joinWithSignup } from "./signup";
 import { categoryVisibleWhere } from "../access";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
@@ -570,9 +572,17 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
       await joinWithInvite(ctx, invite[1]!);
       return;
     }
+    // Kode daftar = keluarga BARU sendiri (versi publik), bukan masuk keluarga yang ada.
+    const signup = known ? null : SIGNUP_CODE_RE.exec(ctx.message?.text ?? "");
+    if (signup) {
+      await joinWithSignup(ctx, signup[1]!);
+      return;
+    }
     if (!known && !allowedUserIds.has(String(from.id))) {
       logger.warn("Pesan Telegram dari pengguna tidak diizinkan diabaikan", { telegramUserId: String(from.id) });
-      if (ctx.message?.text?.startsWith("/start")) await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang, kirim kode undangannya (KSK-…).");
+      if (ctx.message?.text?.startsWith("/start")) {
+        await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang pasangan, kirim kode undangannya (KSK-…). Kalau dapat kode daftar dari admin, kirim kodenya (KSD-…).");
+      }
       return;
     }
     const identity = await resolveIdentity(from, ctx.chat?.id);
@@ -602,6 +612,7 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("dapur", cmdDapur);
   bot.command("undang", cmdUndang);
   bot.command("akun", cmdAkun);
+  bot.command("kodedaftar", cmdKodeDaftar);
   bot.command("batal", async (ctx) => {
     await setAwaiting(ctx.state.telegramUserId, null);
     return reply(ctx, "Dibatalkan. Draf yang sudah dibuat tetap ada dan bisa dihapus dari pesannya atau dashboard.");

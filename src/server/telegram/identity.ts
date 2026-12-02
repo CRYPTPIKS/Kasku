@@ -4,7 +4,8 @@ import type { ServiceContext } from "../context";
 
 /**
  * Petakan pengguna Telegram (yang sudah lolos whitelist) ke akun dashboard.
- * Versi awal: identitas baru otomatis ditautkan ke pemilik household pertama.
+ * ID baru yang lolos whitelist otomatis ditautkan ke pemilik instalasi (admin server).
+ * Peserta yang daftar pakai kode KSD-/KSK- sudah punya identitas sejak bergabung.
  */
 export async function resolveIdentity(
   from: TelegramUser,
@@ -13,7 +14,11 @@ export async function resolveIdentity(
   const telegramUserId = BigInt(from.id);
   let identity = await prisma.telegramIdentity.findUnique({ where: { telegramUserId } });
   if (!identity) {
-    const owner = await prisma.householdMember.findFirst({ where: { role: "owner" }, orderBy: { createdAt: "asc" } });
+    // ID di whitelist = pemilik instalasi. Tautkan ke admin server (atau pemilik keluarga
+    // PERTAMA), jangan pernah ke keluarga peserta yang daftar belakangan.
+    const owner =
+      (await prisma.householdMember.findFirst({ where: { role: "owner", user: { isPlatformAdmin: true, isActive: true } }, orderBy: { createdAt: "asc" } })) ??
+      (await prisma.householdMember.findFirst({ where: { role: "owner" }, orderBy: [{ household: { createdAt: "asc" } }, { createdAt: "asc" }] }));
     if (!owner) return null;
     identity = await prisma.telegramIdentity.create({
       data: {

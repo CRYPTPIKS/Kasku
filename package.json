@@ -17,6 +17,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "user:create": "tsx --env-file-if-exists=.env scripts/create-user.ts",
+    "signup:code": "tsx --env-file-if-exists=.env scripts/signup-code.ts",
     "postinstall": "prisma generate",
     "telegram:polling": "tsx --env-file-if-exists=.env scripts/telegram-polling.ts",
     "telegram:webhook": "tsx --env-file-if-exists=.env scripts/telegram-webhook.ts",

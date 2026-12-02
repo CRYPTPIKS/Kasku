@@ -46,6 +46,11 @@ function newInviteCode() {
   return `KSK-${[...bytes].map((b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("")}`;
 }
 
+/** Email sementara pengguna dari bot yang belum mengatur login dashboard. */
+export function placeholderEmail(telegramUserId: bigint) {
+  return `tg-${telegramUserId}@${PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
 /** Email sementara anggota yang belum mengatur login dashboard. */
 export function isPlaceholderEmail(email: string) {
   return email.endsWith(`@${PLACEHOLDER_EMAIL_DOMAIN}`);
@@ -164,7 +169,7 @@ export async function redeemInvite(code: string, tg: TelegramJoinInfo) {
     if (!count) throw new AppError("Kode undangan sudah dipakai.", "conflict");
     const user = await tx.user.create({
       data: {
-        email: `tg-${tg.telegramUserId}@${PLACEHOLDER_EMAIL_DOMAIN}`,
+        email: placeholderEmail(tg.telegramUserId),
         name: (tg.firstName ?? invite.label).slice(0, 60),
         // Kata sandi acak yang tidak diketahui siapa pun sampai diatur lewat tautan.
         passwordHash: await hashPassword(randomBytes(24).toString("base64url")),

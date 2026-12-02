@@ -335,6 +335,38 @@ npx prisma studio                       # lihat data
 4. Pastikan akun dashboard pemilik sudah dibuat. Akun Telegram yang diizinkan
    otomatis ditautkan ke pemilik saat pertama kali mengirim pesan.
 
+### Banyak keluarga di satu server (versi publik/uji coba)
+
+`TELEGRAM_ALLOWED_USER_IDS` cuma untuk **pemilik instalasi**: ID di situ otomatis
+tersambung ke keluarga pemilik. Jangan pernah masukkan ID peserta lain ke situ.
+
+Peserta baru daftar pakai **kode daftar** `KSD-XXXXXX`, dan tiap kode menghasilkan
+keluarga (household) baru yang datanya terpisah total:
+
+```bash
+# dari server (kode cuma tampil sekali)
+docker compose exec -it app npm run signup:code -- --label "Uji coba Desember" --uses 5 --days 14
+docker compose exec -it app npm run signup:code -- --list
+docker compose exec -it app npm run signup:code -- --revoke <id>
+```
+
+Atau dari bot, khusus admin server: `/kodedaftar [jumlah] [catatan]`, mis.
+`/kodedaftar 5 Teman kantor`. Admin server = pemilik keluarga pertama
+(`User.isPlatformAdmin`, diisi otomatis oleh migrasi/`user:create`).
+
+Peserta membuka bot lalu mengirim kodenya. Mereka jadi pemilik keluarganya sendiri
+(kategori bawaan + rekening contoh), dapat tautan atur login dashboard, dan bisa
+mengundang pasangannya dengan `/undang` (kode `KSK-`, masuk ke keluarga peserta itu).
+
+**Panel admin server** (`/admin`, cuma muncul untuk admin server): bikin & cabut kode
+daftar, lihat daftar keluarga (anggota, jumlah catatan, aktif terakhir — tanpa nominal
+atau isi transaksi), dan nonaktifkan/aktifkan lagi keluarga. Keluarga nonaktif tidak bisa
+pakai bot, login, maupun dapat pengingat; datanya tetap ada.
+
+**Catatan privasi** untuk peserta ada di halaman publik `/privasi` dan perintah bot
+`/privasi` (bisa dibaca sebelum daftar). Isi `KASKU_ADMIN_CONTACT` di `.env` supaya
+peserta tahu harus menghubungi siapa untuk berhenti atau minta datanya dihapus.
+
 ### Production: webhook
 
 Webhook butuh `APP_URL` HTTPS yang bisa diakses Telegram dari internet.
@@ -365,6 +397,10 @@ Jangan jalankan polling dan webhook bersamaan; setelah selesai, pasang lagi
 webhook dengan `telegram:webhook -- set`.
 
 ## Backup & restore
+
+Panduan lanjutan: [backup offsite terenkripsi](docs/BACKUP-OFFSITE.md),
+[pulihkan backup ke versi berbeda](docs/RESTORE-ANTAR-VERSI.md), dan
+[akses internet lewat Cloudflare Tunnel](docs/CLOUDFLARE-TUNNEL.md).
 
 **Otomatis:** layanan `backup` membuat `backups/kasku-YYYYmmdd-HHMMSS.dump`
 setiap hari pukul 02.00 WIB (dan sekali saat pertama kali jalan), dan

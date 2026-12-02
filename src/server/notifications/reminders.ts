@@ -85,6 +85,7 @@ async function insertNotification(
 /** Buat notifikasi yang jatuh waktu untuk semua household. Mengembalikan jumlah baris baru (perkiraan). */
 export async function generateReminders(now = new Date()) {
   const households = await prisma.household.findMany({
+    where: { disabledAt: null },
     select: { id: true, dailySummaryEnabled: true, weeklySummaryEnabled: true, spikeAlertEnabled: true, spikeThresholdPct: true, spikeMinAmount: true },
   });
   const due = dueSummaries(now);
@@ -203,7 +204,7 @@ export async function generateReminders(now = new Date()) {
 export async function deliverPendingNotifications(send: NotificationSender, now = new Date()) {
   if (isQuietHour(now)) return { sent: 0, failed: 0, skipped: "quiet_hours" as const };
   const pending = await prisma.notification.findMany({
-    where: { status: "pending", channel: "telegram", scheduledAt: { lte: now } },
+    where: { status: "pending", channel: "telegram", scheduledAt: { lte: now }, household: { disabledAt: null } },
     orderBy: { createdAt: "asc" },
     take: 50,
   });

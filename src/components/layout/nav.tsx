@@ -17,22 +17,23 @@ export const NAV_ITEMS = [
   { href: "/laporan", label: "Laporan", icon: "📊" },
   { href: "/usaha", label: "Usaha", icon: "🏪", ownerOnly: true },
   { href: "/pengaturan", label: "Pengaturan", icon: "⚙️" },
-] as { href: string; label: string; icon: string; ownerOnly?: boolean }[];
+  { href: "/admin", label: "Admin server", icon: "🛡️", adminOnly: true },
+] as { href: string; label: string; icon: string; ownerOnly?: boolean; adminOnly?: boolean }[];
 
-/** Menu khusus pemilik (usaha, hutang, investasi, impor) disembunyikan untuk anggota lain. */
-function itemsFor(isOwner: boolean) {
-  return NAV_ITEMS.filter((i) => isOwner || !i.ownerOnly);
+/** Menu khusus pemilik (usaha, hutang, investasi, impor) disembunyikan untuk anggota lain; Admin server cuma untuk admin server. */
+function itemsFor(isOwner: boolean, isPlatformAdmin = false) {
+  return NAV_ITEMS.filter((i) => (isOwner || !i.ownerOnly) && (isPlatformAdmin || !i.adminOnly));
 }
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function SideNav({ draftCount, isOwner = true }: { draftCount: number; isOwner?: boolean }) {
+export function SideNav({ draftCount, isOwner = true, isPlatformAdmin = false }: { draftCount: number; isOwner?: boolean; isPlatformAdmin?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="space-y-1">
-      {itemsFor(isOwner).map((item) => (
+      {itemsFor(isOwner, isPlatformAdmin).map((item) => (
         <Link
           key={item.href}
           href={item.href}
@@ -51,7 +52,7 @@ export function SideNav({ draftCount, isOwner = true }: { draftCount: number; is
   );
 }
 
-export function BottomNav({ isOwner = true }: { isOwner?: boolean }) {
+export function BottomNav({ isOwner = true, isPlatformAdmin = false }: { isOwner?: boolean; isPlatformAdmin?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const main = [
@@ -66,7 +67,7 @@ export function BottomNav({ isOwner = true }: { isOwner?: boolean }) {
         <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden dark:bg-black/60" onClick={() => setOpen(false)}>
           <div className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-surface p-4 pb-24" onClick={(e) => e.stopPropagation()}>
             <div className="grid grid-cols-3 gap-2">
-              {itemsFor(isOwner).map((item) => (
+              {itemsFor(isOwner, isPlatformAdmin).map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

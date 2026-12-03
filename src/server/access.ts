@@ -10,9 +10,14 @@
  *   walau dibayar dari rekening pribadi (nama rekeningnya tetap disamarkan).
  * - Fitur "khusus pemilik" (usaha, hutang, investasi, impor mutasi, pengaturan bot,
  *   anggota, backup) hanya untuk peran owner/admin.
+ * - Mode privasi per anggota (`HouseholdMember.visibility`): bawaan `private` (tertutup,
+ *   pasangan cuma lihat total). Kalau PEMILIK dompet sendiri menyalakan `transparent`
+ *   (bersama), transaksi terkonfirmasi di rekening pribadinya kelihatan anggota lain —
+ *   HANYA-BACA (tetap tidak bisa diubah/dipakai), tanpa rekening usaha, hutang & investasi.
+ *   Laporan/analisa/tren/ringkasan tetap menghitung uang sendiri saja.
  * - Konteks sistem tanpa pengguna (`userId` null, mis. worker) tidak dibatasi.
  */
-import type { Prisma } from "@prisma/client";
+import type { HouseholdRole, MemberVisibility, Prisma } from "@prisma/client";
 import { AppError } from "./errors";
 import { isAdmin, type ServiceContext } from "./context";
 
@@ -45,8 +50,55 @@ export function canSeeAccount(ctx: ServiceContext, a: { shared: boolean; ownerUs
   return a.ownerUserId === null && isAdmin(ctx);
 }
 
-/** Filter transaksi yang boleh dilihat `ctx`: salah satu rekeningnya kelihatan. */
-export function transactionVisibleWhere(ctx: ServiceContext): Prisma.TransactionWhereInput {
+const OWNER_ROLES: HouseholdRole[] = ["owner", "admin"];
+
+/**
+ * Rekening pribadi anggota LAIN yang memilih mode bersama (transparent): boleh dilihat
+ * transaksinya oleh `ctx` (hanya-baca). Rekening usaha & dompet bersama tidak termasuk.
+ * Rekening lama tanpa pemilik ikut pemilik household: kelihatan hanya kalau SEMUA
+ * owner/admin household itu bersama (paling aman kalau ada lebih dari satu).
+ */
+export function transparentAccountWhere(ctx: ServiceContext): Prisma.AccountWhereInput {
+  const transparentOwner: Prisma.AccountWhereInput = {
+    ownerUserId: { not: ctx.userId ?? undefined },
+    owner: { is: { memberships: { some: { householdId: ctx.householdId, visibility: "transparent" } } } },
+  };
+  const or: Prisma.AccountWhereInput[] = [transparentOwner];
+  if (!isAdmin(ctx)) {
+    or.push({
+      ownerUserId: null,
+      household: {
+        members: {
+          some: { role: { in: OWNER_ROLES }, visibility: "transparent" },
+          none: { role: { in: OWNER_ROLES }, visibility: "private" },
+        },
+      },
+    });
+  }
+  return { businessId: null, shared: false, OR: or };
+}
+
+/**
+ * Transaksi milik anggota bersama yang boleh dilihat (hanya-baca): sudah terkonfirmasi,
+ * belum dihapus, bukan hutang/investasi.
+ */
+export function transparentTransactionWhere(ctx: ServiceContext): Prisma.TransactionWhereInput {
+  const acc = transparentAccountWhere(ctx);
+  return {
+    status: "confirmed",
+    deletedAt: null,
+    debtId: null,
+    investmentTransaction: { is: null },
+    OR: [{ fromAccount: acc }, { toAccount: acc }],
+  };
+}
+
+/**
+ * Filter transaksi yang boleh dilihat `ctx`: salah satu rekeningnya kelihatan, Dapur,
+ * atau (dengan `includeShared`, bawaan) transaksi anggota yang memilih mode bersama.
+ * Pakai `{ includeShared: false }` untuk hal yang harus ditindaklanjuti sendiri (draf).
+ */
+export function transactionVisibleWhere(ctx: ServiceContext, opts: { includeShared?: boolean } = {}): Prisma.TransactionWhereInput {
   if (isUnrestricted(ctx)) return {};
   const acc = accountVisibleWhere(ctx);
   const or: Prisma.TransactionWhereInput[] = [
@@ -58,7 +110,41 @@ export function transactionVisibleWhere(ctx: ServiceContext): Prisma.Transaction
     { fromAccountId: null, toAccountId: null, createdById: ctx.userId },
   ];
   if (isAdmin(ctx)) or.push({ fromAccountId: null, toAccountId: null, createdById: null });
+  if (opts.includeShared !== false) or.push(transparentTransactionWhere(ctx));
   return { OR: or };
+}
+
+/**
+ * Siapa saja yang rekening pribadinya sedang mode bersama untuk `ctx` (versi data untuk
+ * `canReadAccount`, mis. menentukan nama rekening disamarkan atau tidak).
+ */
+export interface SharingView {
+  transparentUserIds: Set<string>;
+  /** Rekening lama tanpa pemilik (milik pemilik household) ikut kelihatan. */
+  legacyOwnerTransparent: boolean;
+}
+
+export const NO_SHARING: SharingView = { transparentUserIds: new Set(), legacyOwnerTransparent: false };
+
+export function buildSharingView(ctx: ServiceContext, members: { userId: string; role: HouseholdRole; visibility: MemberVisibility }[]): SharingView {
+  const others = members.filter((m) => m.userId !== ctx.userId);
+  const owners = members.filter((m) => OWNER_ROLES.includes(m.role));
+  return {
+    transparentUserIds: new Set(others.filter((m) => m.visibility === "transparent").map((m) => m.userId)),
+    legacyOwnerTransparent: !isAdmin(ctx) && owners.length > 0 && owners.every((m) => m.visibility === "transparent"),
+  };
+}
+
+/** Boleh MEMBACA rincian rekening (punya sendiri, atau milik anggota yang mode bersama). Tidak berarti boleh dipakai/diubah. */
+export function canReadAccount(
+  ctx: ServiceContext,
+  view: SharingView,
+  a: { shared: boolean; ownerUserId: string | null; businessId?: string | null },
+) {
+  if (canSeeAccount(ctx, a)) return true;
+  if (a.businessId) return false;
+  if (a.ownerUserId === null) return view.legacyOwnerTransparent;
+  return view.transparentUserIds.has(a.ownerUserId);
 }
 
 /** Filter kategori yang boleh dilihat: anggota biasa tidak melihat kategori usaha & kategori pribadi pemilik. */

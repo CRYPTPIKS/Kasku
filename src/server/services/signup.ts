@@ -62,7 +62,15 @@ export interface SignupCodeInput {
   label?: string | null;
   maxUses?: number;
   ttlDays?: number;
+  /** Tanpa batas waktu: aktif sampai dicabut. Batas jumlah pakai tetap wajib. */
+  noExpiry?: boolean;
 }
+
+/**
+ * Tanggal pengganti untuk kode tanpa batas waktu. Kolom `expiresAt` tetap diisi (bukan
+ * null) supaya pengecekan SQL tetap sama dan image lama (rollback) tetap bisa membacanya.
+ */
+export const NO_EXPIRY_DATE = new Date("9999-12-31T00:00:00.000Z");
 
 /** Buat kode daftar. Dipanggil dari bot (admin) atau skrip (`createdById` null). */
 export async function createSignupCode(ctx: ServiceContext | null, input: SignupCodeInput = {}) {
@@ -72,33 +80,49 @@ export async function createSignupCode(ctx: ServiceContext | null, input: Signup
   if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > SIGNUP_MAX_USES_LIMIT) {
     throw new AppError(`Jumlah keluarga per kode harus 1–${SIGNUP_MAX_USES_LIMIT}.`, "validation");
   }
-  const ttlDays = Math.trunc(input.ttlDays ?? SIGNUP_TTL_DAYS_DEFAULT);
-  if (!Number.isFinite(ttlDays) || ttlDays < 1 || ttlDays > 90) throw new AppError("Masa berlaku kode harus 1–90 hari.", "validation");
+  const noExpiry = Boolean(input.noExpiry);
+  let expiresAt = NO_EXPIRY_DATE;
+  if (!noExpiry) {
+    const ttlDays = Math.trunc(input.ttlDays ?? SIGNUP_TTL_DAYS_DEFAULT);
+    if (!Number.isFinite(ttlDays) || ttlDays < 1 || ttlDays > 90) throw new AppError("Masa berlaku kode harus 1–90 hari.", "validation");
+    expiresAt = new Date(Date.now() + ttlDays * 86_400_000);
+  }
   const code = newSignupCode();
   const row = await prisma.signupCode.create({
-    data: { codeHash: sha(code), label, maxUses, expiresAt: new Date(Date.now() + ttlDays * 86_400_000), createdById: ctx?.userId ?? null },
+    data: { codeHash: sha(code), label, maxUses, expiresAt, neverExpires: noExpiry, createdById: ctx?.userId ?? null },
   });
-  return { id: row.id, code, label, maxUses, expiresAt: row.expiresAt };
+  return { id: row.id, code, label, maxUses, expiresAt: noExpiry ? null : row.expiresAt };
 }
 
-/** Cabut kode supaya tidak bisa dipakai lagi (keluarga yang sudah daftar tetap jalan). */
+/**
+ * Cabut kode: barisnya DIHAPUS (hilang dari daftar, kodenya otomatis tidak berlaku).
+ * Keluarga yang sudah daftar tetap utuh: relasinya jadi null (onDelete SetNull) dan
+ * catatan kodenya tetap tersimpan di `Household.signupCodeLabel`.
+ */
 export async function revokeSignupCode(ctx: ServiceContext | null, id: string) {
   if (ctx) await requirePlatformAdmin(ctx);
-  const { count } = await prisma.signupCode.updateMany({ where: { id, revokedAt: null }, data: { revokedAt: new Date() } });
-  if (!count) throw new AppError("Kode daftar tidak ditemukan atau sudah dicabut.", "not_found");
+  await prisma.$transaction(async (tx) => {
+    const code = await tx.signupCode.findUnique({ where: { id }, select: { id: true, label: true } });
+    if (!code) throw new AppError("Kode daftar tidak ditemukan atau sudah dicabut.", "not_found");
+    // Jaga-jaga untuk keluarga lama yang belum punya salinan catatan kodenya.
+    await tx.household.updateMany({ where: { signupCodeId: id, signupCodeLabel: null }, data: { signupCodeLabel: code.label } });
+    await tx.signupCode.delete({ where: { id } });
+    if (ctx) await writeAudit(tx, ctx, { entityType: "SignupCode", entityId: id, action: "delete", before: { label: code.label } });
+  });
 }
 
+/** Kode daftar yang belum dicabut (kode lama yang dicabut sebelum versi ini juga disembunyikan). */
 export async function listSignupCodes(ctx: ServiceContext) {
   await requirePlatformAdmin(ctx);
-  const rows = await prisma.signupCode.findMany({ orderBy: { createdAt: "desc" }, take: 50 });
+  const rows = await prisma.signupCode.findMany({ where: { revokedAt: null }, orderBy: { createdAt: "desc" }, take: 50 });
   const now = new Date();
   return rows.map((r) => ({
     id: r.id,
     label: r.label,
     usedCount: r.usedCount,
     maxUses: r.maxUses,
-    expiresAt: r.expiresAt,
-    active: !r.revokedAt && r.expiresAt > now && r.usedCount < r.maxUses,
+    expiresAt: r.neverExpires ? null : r.expiresAt,
+    active: r.expiresAt > now && r.usedCount < r.maxUses,
   }));
 }
 
@@ -129,7 +153,8 @@ async function createSignupHousehold(
     UPDATE "SignupCode" SET "usedCount" = "usedCount" + 1
     WHERE "id" = ${signupCodeId} AND "revokedAt" IS NULL AND "expiresAt" > now() AND "usedCount" < "maxUses"`;
   if (!claimed) throw new AppError("Kode daftar sudah habis dipakai.", "conflict");
-  const household = await tx.household.create({ data: { name: input.householdName, signupCodeId } });
+  const code = await tx.signupCode.findUniqueOrThrow({ where: { id: signupCodeId }, select: { label: true } });
+  const household = await tx.household.create({ data: { name: input.householdName, signupCodeId, signupCodeLabel: code.label } });
   await seedHouseholdDefaults(tx, household.id);
   await ensureSampleAccounts(tx, household.id);
   const user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash: input.passwordHash } });

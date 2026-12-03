@@ -34,6 +34,7 @@ export async function listHouseholdsForAdmin(ctx: ServiceContext): Promise<Admin
         name: true,
         createdAt: true,
         disabledAt: true,
+        signupCodeLabel: true,
         signupCode: { select: { label: true } },
         members: {
           orderBy: { createdAt: "asc" },
@@ -55,7 +56,7 @@ export async function listHouseholdsForAdmin(ctx: ServiceContext): Promise<Admin
       createdAt: h.createdAt,
       disabledAt: h.disabledAt,
       isMine: h.id === ctx.householdId,
-      signupLabel: h.signupCode?.label ?? null,
+      signupLabel: h.signupCodeLabel ?? h.signupCode?.label ?? null,
       members: h.members.map((m) => ({
         name: m.user.name,
         role: m.role,

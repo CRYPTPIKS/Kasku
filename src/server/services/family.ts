@@ -12,7 +12,7 @@
  *   lihat `familySummary`.
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { HouseholdRole, Prisma } from "@prisma/client";
+import type { HouseholdRole, MemberVisibility, Prisma } from "@prisma/client";
 import { currentMonthRange } from "@/lib/dates";
 import { dapurMention, type WalletPart } from "@/lib/parsing/wallet-text";
 import { prisma, type Tx } from "../db";
@@ -22,7 +22,7 @@ import { canSeeAccount, isOwner, requireOwner } from "../access";
 import { writeAudit } from "../audit";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "../auth/password";
 import { env } from "../env";
-import { accountMovements, ensureAccountTypes, listAccounts } from "./accounts";
+import { accountMovements, ensureAccountTypes, listAccounts, summarizeBalances } from "./accounts";
 import { loadLines } from "./reports";
 import { createTransaction } from "./transactions";
 
@@ -69,21 +69,23 @@ export function normalizeLoginEmail(raw: string) {
 // Undangan & anggota (khusus pemilik)
 // ---------------------------------------------------------------------------
 
-export async function createInvite(ctx: ServiceContext, input: { label?: string | null } = {}) {
+export async function createInvite(ctx: ServiceContext, input: { label?: string | null; visibility?: MemberVisibility } = {}) {
   requireOwner(ctx);
   const label = (input.label ?? "").trim().slice(0, 30) || "Istri";
+  // Mode awal anggota baru; bawaan tertutup. Anggota bisa menggantinya sendiri kapan saja.
+  const visibility: MemberVisibility = input.visibility === "transparent" ? "transparent" : "private";
   const code = newInviteCode();
   const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600_000);
   const invite = await prisma.$transaction(async (tx) => {
     // Kode lama yang belum dipakai dibatalkan supaya cuma ada satu kode aktif.
     await tx.householdInvite.updateMany({ where: { householdId: ctx.householdId, usedAt: null, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } });
     const inv = await tx.householdInvite.create({
-      data: { householdId: ctx.householdId, codeHash: sha(code), label, role: "member", createdById: ctx.userId, expiresAt },
+      data: { householdId: ctx.householdId, codeHash: sha(code), label, role: "member", visibility, createdById: ctx.userId, expiresAt },
     });
-    await writeAudit(tx, ctx, { entityType: "HouseholdInvite", entityId: inv.id, action: "create", after: { label, expiresAt } });
+    await writeAudit(tx, ctx, { entityType: "HouseholdInvite", entityId: inv.id, action: "create", after: { label, expiresAt, visibility } });
     return inv;
   });
-  return { code, label, expiresAt: invite.expiresAt };
+  return { code, label, visibility, expiresAt: invite.expiresAt };
 }
 
 export async function listMembers(ctx: ServiceContext) {
@@ -96,6 +98,7 @@ export async function listMembers(ctx: ServiceContext) {
   return members.map((m) => ({
     userId: m.userId,
     role: m.role,
+    visibility: m.visibility,
     name: m.user.name,
     email: isPlaceholderEmail(m.user.email) ? null : m.user.email,
     telegram: m.user.telegramIdentities.map((t) => (t.username ? `@${t.username}` : t.firstName ?? "Telegram")).join(", ") || null,
@@ -108,7 +111,7 @@ export async function activeInvite(ctx: ServiceContext) {
   return prisma.householdInvite.findFirst({
     where: { householdId: ctx.householdId, usedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
-    select: { label: true, expiresAt: true },
+    select: { label: true, expiresAt: true, visibility: true },
   });
 }
 
@@ -185,14 +188,16 @@ export async function redeemInvite(code: string, tg: TelegramJoinInfo) {
       },
     });
     await tx.householdInvite.update({ where: { id: invite.id }, data: { usedById: user.id } });
-    const member = await tx.householdMember.create({ data: { householdId: invite.householdId, userId: user.id, role: invite.role } });
+    const member = await tx.householdMember.create({ data: { householdId: invite.householdId, userId: user.id, role: invite.role, visibility: invite.visibility } });
     await tx.telegramIdentity.create({
       data: { userId: user.id, telegramUserId: tg.telegramUserId, chatId: tg.chatId, username: tg.username, firstName: tg.firstName },
     });
     const wallets = await ensureFamilyWallets(tx, invite.householdId, user.id, invite.label);
     const ctx: ServiceContext = { householdId: invite.householdId, userId: user.id, role: member.role, source: "telegram" };
     await writeAudit(tx, ctx, { entityType: "HouseholdMember", entityId: member.id, action: "create", after: { label: invite.label, role: member.role } });
-    return { ctx, user, label: invite.label, wallets };
+    // Mode awal ikut dicatat di riwayat mode privasi (Pengaturan).
+    await writeAudit(tx, ctx, { entityType: "MemberVisibility", entityId: member.id, action: "create", after: { visibility: member.visibility } });
+    return { ctx, user, label: invite.label, wallets, visibility: member.visibility };
   });
 }
 
@@ -243,8 +248,17 @@ export async function completeAccountSetup(input: { token: string; email: string
 export interface FamilySummary {
   /** Dompet pribadi sendiri (Dapur bukan dompet, lihat `dapurSummary`). */
   wallets: { id: string; name: string; balance: number; mine: boolean }[];
-  /** Total pasangan/anggota lain: saldo gabungan rekening pribadinya & pengeluaran bulan ini. */
-  partners: { userId: string; name: string; balance: number; monthExpense: number }[];
+  /**
+   * Total pasangan/anggota lain: saldo gabungan rekening pribadinya & pengeluaran bulan ini.
+   * `accounts` (rincian saldo per rekening) cuma diisi kalau anggota itu memilih mode bersama.
+   */
+  partners: { userId: string; name: string; visibility: MemberVisibility; balance: number; monthExpense: number; accounts: { name: string; balance: number }[] | null }[];
+  /**
+   * Total saldo satu keluarga = total bersih sendiri + total tiap anggota lain (tanpa rekening
+   * usaha & arsip, tiap rekening dihitung sekali). Cuma gabungan angka yang memang sudah
+   * kelihatan, jadi aman di mode tertutup. null kalau anggotanya cuma satu (saldo sendiri = total).
+   */
+  householdTotal: number | null;
 }
 
 /** Rekening pribadi milik seorang anggota (tanpa dompet bersama & rekening usaha). */
@@ -264,7 +278,7 @@ export async function familySummary(ctx: ServiceContext, now = new Date()): Prom
     include: { user: { select: { name: true } } },
     orderBy: { createdAt: "asc" },
   });
-  if (ctx.userId === null || others.length === 0) return { wallets, partners: [] };
+  if (ctx.userId === null || others.length === 0) return { wallets, partners: [], householdTotal: null };
   const month = currentMonthRange(now);
   const partners: FamilySummary["partners"] = [];
   for (const m of others) {
@@ -274,12 +288,19 @@ export async function familySummary(ctx: ServiceContext, now = new Date()): Prom
     );
     const ids = rows.map((a) => a.id);
     const movements = ids.length ? await accountMovements(ctx.householdId, ids) : new Map<string, number>();
-    const balance = rows.reduce((s, a) => s + Number(a.initialBalance) + (movements.get(a.id) ?? 0), 0);
+    const balanceOf = (a: (typeof rows)[number]) => Number(a.initialBalance) + (movements.get(a.id) ?? 0);
+    const balance = rows.reduce((s, a) => s + balanceOf(a), 0);
     const lines = ids.length ? await loadLines(ctx, month.start, month.end, { accountIds: ids }) : [];
     const monthExpense = lines.filter((l) => l.type === "expense").reduce((s, l) => s + l.amount, 0);
-    partners.push({ userId: m.userId, name: m.user.name, balance: Math.round(balance), monthExpense: Math.round(monthExpense) });
+    // Rincian per rekening hanya kalau pemiliknya sendiri memilih mode bersama (dibaca langsung dari DB, jadi menutup berlaku seketika).
+    const accounts = m.visibility === "transparent" ? rows.map((a) => ({ name: a.name, balance: Math.round(balanceOf(a)) })) : null;
+    partners.push({ userId: m.userId, name: m.user.name, visibility: m.visibility, balance: Math.round(balance), monthExpense: Math.round(monthExpense), accounts });
   }
-  return { wallets, partners };
+  // Saldo sendiri: rekening yang kelihatan olehku (termasuk dompet bersama), tanpa usaha. Rekening
+  // anggota lain di atas tidak pernah termasuk rekening yang kelihatan olehku, jadi tidak dobel.
+  const own = summarizeBalances(accounts).net;
+  const householdTotal = Math.round(own + partners.reduce((s, p) => s + p.balance, 0));
+  return { wallets, partners, householdTotal };
 }
 
 /** Dompet milik anggota lain yang bisa jadi tujuan transfer (mis. Pribadi Istri). */

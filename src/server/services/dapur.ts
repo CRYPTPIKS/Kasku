@@ -18,6 +18,7 @@ import { writeAudit } from "../audit";
 import { transactionVisibleWhere } from "../access";
 import { dapurBudgetInputSchema, type DapurBudgetInput } from "../validation/tahap4";
 import { maskTransaction } from "./transactions";
+import { loadSharingView } from "./sharing";
 
 function monthKey(year: number, month: number) {
   return `${year}-${String(month).padStart(2, "0")}`;
@@ -39,8 +40,8 @@ function dapurWhere(ctx: ServiceContext, start: Date, end: Date): Prisma.Transac
 
 const itemInclude = {
   category: { select: { id: true, name: true, icon: true } },
-  fromAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true } },
-  toAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true } },
+  fromAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true, businessId: true } },
+  toAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true, businessId: true } },
   createdBy: { select: { id: true, name: true } },
   splits: { select: { amount: true, category: { select: { id: true, name: true, icon: true } } } },
 } satisfies Prisma.TransactionInclude;
@@ -70,9 +71,10 @@ export async function dapurSummary(ctx: ServiceContext, opts: { month?: { year: 
   const now = opts.now ?? new Date();
   const m = opts.month ?? currentMonthRange(now);
   const { start, end } = monthRange(m.year, m.month);
-  const [rows, household] = await Promise.all([
+  const [rows, household, view] = await Promise.all([
     prisma.transaction.findMany({ where: dapurWhere(ctx, start, end), include: itemInclude, orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }] }),
     prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId }, select: { dapurBudget: true } }),
+    loadSharingView(ctx),
   ]);
   const spent = rows.reduce((s, t) => s + Number(t.amount), 0);
   const p = jakartaParts(now);
@@ -98,7 +100,7 @@ export async function dapurSummary(ctx: ServiceContext, opts: { month?: { year: 
   }
 
   const items = rows.slice(0, opts.limit ?? 50).map((raw) => {
-    const t = maskTransaction(ctx, raw);
+    const t = maskTransaction(ctx, raw, view);
     return {
       id: t.id,
       occurredAt: t.occurredAt,

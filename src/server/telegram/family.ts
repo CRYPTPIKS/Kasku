@@ -9,6 +9,7 @@
  * - Pengeluaran anggota tanpa rekening otomatis dari dompet pribadinya; tanda Dapur
  *   ikut kategori atau kata "dapur"/"pribadi" di pesan.
  * - /dapur: total & rincian belanja Dapur bulan ini + sisa anggaran Dapur (buat berdua).
+ * - /mode [tertutup|bersama]: mode privasi rekening pribadi SENDIRI (cuma pemiliknya yang bisa ganti).
  */
 import type { Context } from "grammy";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -17,12 +18,14 @@ import { parseAmount } from "@/lib/parsing/amount";
 import { normalizeText } from "@/lib/parsing/transaction-text";
 import { parseWalletText } from "@/lib/parsing/wallet-text";
 import { prisma } from "../db";
+import type { MemberVisibility } from "@prisma/client";
 import type { ServiceContext } from "../context";
 import { isOwner } from "../access";
 import { isRateLimited, recordFailure } from "../auth/rate-limit";
 import { toErrorPayload } from "../errors";
 import { listAccounts } from "../services/accounts";
 import { dapurSummary, setDapurBudget, type DapurSummary } from "../services/dapur";
+import { familyVisibility, parseVisibility, setMyVisibility, VISIBILITY_LABELS } from "../services/sharing";
 import {
   commitWalletTransfer,
   createInvite,
@@ -62,7 +65,9 @@ export async function joinWithInvite(ctx: Context, code: string) {
       [
         `Selamat datang, ${esc(from.first_name ?? joined.label)}! 🎉 Akunmu sudah tersambung ke keluarga.`,
         "",
-        `Dompetmu: <b>${esc(joined.wallets.personal.name)}</b> (cuma kamu yang lihat rinciannya).`,
+        joined.visibility === "transparent"
+          ? `Dompetmu: <b>${esc(joined.wallets.personal.name)}</b>. Mode privasimu <b>bersama</b> (dipilih saat diundang): transaksimu kelihatan anggota keluarga. Mau tertutup? Kirim /mode tertutup kapan saja.`
+          : `Dompetmu: <b>${esc(joined.wallets.personal.name)}</b> (cuma kamu yang lihat rinciannya, pasangan cuma lihat total). Atur di /mode.`,
         "Catat pengeluaran seperti biasa, mis. <code>sayur 25rb</code> → otomatis ditandai 🍳 <b>Dapur</b> (belanja bersama, kelihatan berdua), <code>skincare 120rb</code> → pribadi.",
         "Cek belanja Dapur bulan ini & sisa anggarannya: /dapur",
         "",
@@ -82,9 +87,31 @@ export async function joinWithInvite(ctx: Context, code: string) {
 // Perintah
 // ---------------------------------------------------------------------------
 
+/** Urai argumen /undang: "istri transparan" → label Istri + mode bersama. Kata mode boleh di mana saja. */
+export function parseUndangArgs(raw: string): { label: string; visibility: MemberVisibility } {
+  let visibility: MemberVisibility = "private";
+  const words = raw.trim().split(/\s+/).filter(Boolean).filter((w) => {
+    const v = w.toLowerCase();
+    if (["transparan", "transparent", "bersama", "terbuka"].includes(v)) {
+      visibility = "transparent";
+      return false;
+    }
+    if (["tertutup", "private", "privat"].includes(v)) {
+      visibility = "private";
+      return false;
+    }
+    return true;
+  });
+  return { label: words.join(" ") || "Istri", visibility };
+}
+
 export async function cmdUndang(ctx: BotContext) {
-  const label = (typeof ctx.match === "string" ? ctx.match : "").trim() || "Istri";
-  const inv = await createInvite(ctx.state.svc, { label });
+  const args = parseUndangArgs(typeof ctx.match === "string" ? ctx.match : "");
+  const inv = await createInvite(ctx.state.svc, args);
+  const mode =
+    inv.visibility === "transparent"
+      ? "Mode awal: <b>bersama</b> (transaksi pribadinya kelihatan keluarga, hanya-baca). Dia bisa menutupnya sendiri kapan saja dengan /mode tertutup."
+      : "Mode awal: <b>tertutup</b> (kalian saling lihat total saja). Cuma dia sendiri yang bisa membuka dompetnya lewat /mode bersama. Mau mode awal bersama? /undang istri transparan";
   return ctx.reply(
     [
       `Kode undangan untuk <b>${esc(inv.label)}</b>:`,
@@ -92,7 +119,38 @@ export async function cmdUndang(ctx: BotContext) {
       "",
       `Minta ${esc(inv.label.toLowerCase())} buka bot ini di Telegram-nya lalu kirim kode itu. Berlaku sampai ${esc(formatDateTime(inv.expiresAt))}, sekali pakai.`,
       "Dompet pribadinya dibuat otomatis. Belanja kategori Dapur dari kalian berdua otomatis masuk hitungan /dapur.",
+      mode,
     ].join("\n"),
+    HTML,
+  );
+}
+
+/** /mode: lihat/ganti mode privasi rekening pribadi sendiri. */
+export async function cmdMode(ctx: BotContext) {
+  const arg = (typeof ctx.match === "string" ? ctx.match : "").trim().toLowerCase();
+  const svc = ctx.state.svc;
+  if (!arg) {
+    const { members } = await familyVisibility(svc);
+    const lines = ["🔒 <b>Mode privasi</b>"];
+    for (const m of members) {
+      lines.push(`• ${esc(m.isSelf ? `${m.name} (kamu)` : m.name)}: <b>${VISIBILITY_LABELS[m.visibility]}</b> sejak ${esc(formatDate(m.since))}`);
+    }
+    lines.push(
+      "",
+      "<b>Tertutup</b>: anggota lain cuma lihat total saldo & pengeluaranmu. <b>Bersama</b>: semua transaksi pribadimu kelihatan (hanya-baca; usaha, hutang & investasi tetap tidak).",
+      "Ganti punyamu: /mode bersama atau /mode tertutup. Cuma kamu yang bisa membuka dompetmu.",
+    );
+    return ctx.reply(lines.join("\n"), HTML);
+  }
+  if (!["bersama", "transparan", "transparent", "terbuka", "tertutup", "private", "privat"].includes(arg)) {
+    return ctx.reply("Pilih salah satu: /mode bersama atau /mode tertutup.");
+  }
+  const r = await setMyVisibility(svc, parseVisibility(arg));
+  if (!r.changed) return ctx.reply(`Mode privasimu sudah ${VISIBILITY_LABELS[r.visibility]} dari tadi.`);
+  return ctx.reply(
+    r.visibility === "transparent"
+      ? "✅ Mode privasimu sekarang <b>bersama</b>: anggota keluarga bisa lihat transaksi pribadimu (tanpa bisa mengubah). Tutup lagi kapan saja dengan /mode tertutup."
+      : "🔒 Mode privasimu sekarang <b>tertutup</b>, berlaku saat ini juga: anggota lain cuma lihat totalnya.",
     HTML,
   );
 }
@@ -115,9 +173,14 @@ export async function familyLines(svc: ServiceContext): Promise<string[]> {
   }
   if (f.partners.length) {
     if (out.length) out.push("");
-    out.push("<b>Pasangan</b> <i>(total saja)</i>");
+    out.push("<b>Pasangan</b>");
     for (const p of f.partners) {
-      out.push(`• ${esc(p.name)}: saldo ${esc(formatRupiah(p.balance))}, keluar bulan ini ${esc(formatRupiah(p.monthExpense))}`);
+      const mode = p.accounts ? "bersama" : "tertutup, total saja";
+      out.push(`• ${esc(p.name)} <i>(${mode})</i>: saldo ${esc(formatRupiah(p.balance))}, keluar bulan ini ${esc(formatRupiah(p.monthExpense))}`);
+      for (const a of p.accounts ?? []) out.push(`   ◦ ${esc(a.name)}: ${esc(formatRupiah(a.balance))}`);
+    }
+    if (f.householdTotal !== null) {
+      out.push("", `👨‍👩‍👧 <b>Total keluarga</b>: <b>${esc(formatRupiah(f.householdTotal))}</b> <i>(saldo semua anggota, tanpa rekening usaha)</i>`);
     }
   }
   return out;

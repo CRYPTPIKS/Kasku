@@ -104,7 +104,7 @@ async function loadMulti(ctx: BotContext, pid: string) {
   if (!row) return null;
   const ids = (row.payload as unknown as MultiPayload).ids ?? [];
   const items = (await Promise.all(ids.map((id) => getTransaction(ctx.state.svc, id).catch(() => null)))).filter(
-    (t): t is TransactionWithRelations => Boolean(t && !t.deletedAt),
+    (t): t is NonNullable<typeof t> => Boolean(t && !t.deletedAt),
   );
   return { row, items };
 }
@@ -157,7 +157,7 @@ export async function handleMultiCallback(ctx: BotContext, action: string, pid: 
         }
         const ready = drafts.filter((t) => t.categoryId || t.splits.length);
         const needCat = drafts.filter((t) => !t.categoryId && !t.splits.length);
-        const saved = new Map<string, TransactionWithRelations>();
+        const saved = new Map<string, (typeof items)[number]>();
         for (const t of ready) {
           const s = await patchTransaction(svc, t.id, { status: "confirmed" });
           await learnCategory(svc, s).catch(() => undefined);

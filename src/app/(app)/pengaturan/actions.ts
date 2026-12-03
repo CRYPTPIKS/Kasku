@@ -13,6 +13,8 @@ import { createInvite, removeMember } from "@/server/services/family";
 import { formatDateTime } from "@/lib/dates";
 import { setThemePreference } from "@/server/services/preferences";
 import { createTelegramLinkCode } from "@/server/services/telegram-link";
+import { parseVisibility, setMyVisibility, VISIBILITY_LABELS } from "@/server/services/sharing";
+import { revokeMyOtherSessions, revokeMySession } from "@/server/services/sessions";
 
 export async function changePasswordAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { user } = await requireUser();
@@ -66,10 +68,10 @@ export async function updateNotificationSettingsAction(_prev: ActionState, fd: F
 export async function createInviteAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { ctx } = await requireUser();
   const res = await runAction(async () => {
-    const inv = await createInvite(ctx, { label: String(fd.get("label") ?? "") });
+    const inv = await createInvite(ctx, { label: String(fd.get("label") ?? ""), visibility: parseVisibility(String(fd.get("visibility") ?? "")) });
     return {
       ok: true,
-      message: `Kode undangan untuk ${inv.label}: ${inv.code} — kirim kode ini ke bot Kasku dari Telegram-nya. Berlaku sampai ${formatDateTime(inv.expiresAt)}.`,
+      message: `Kode undangan untuk ${inv.label}: ${inv.code} — kirim kode ini ke bot Kasku dari Telegram-nya. Berlaku sampai ${formatDateTime(inv.expiresAt)}. Mode awal: ${VISIBILITY_LABELS[inv.visibility]}.`,
     };
   }, formValues(fd));
   revalidatePath("/pengaturan");
@@ -106,4 +108,44 @@ export async function createTelegramLinkAction(): Promise<ActionState> {
     const where = bot ? `ke @${bot} (atau buka t.me/${bot}?start=${link.code})` : "ke bot Kasku";
     return { ok: true, message: `Kode sambung: ${link.code}. Kirim ${where} sebelum ${formatDateTime(link.expiresAt)}. Sekali pakai.` };
   });
+}
+
+/** Ganti mode privasi rekening pribadi SENDIRI (tertutup/bersama). */
+export async function setMyVisibilityAction(visibility: string): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  const res = await runAction(async () => {
+    const r = await setMyVisibility(ctx, parseVisibility(visibility));
+    return {
+      ok: true,
+      message:
+        r.visibility === "transparent"
+          ? "Mode privasimu sekarang bersama: anggota keluarga bisa lihat transaksi pribadimu (tanpa bisa mengubah)."
+          : "Mode privasimu sekarang tertutup, berlaku saat ini juga.",
+    };
+  });
+  revalidatePath("/pengaturan");
+  revalidatePath("/", "layout");
+  return res;
+}
+
+/** Keluarkan satu sesi login akun sendiri. */
+export async function revokeSessionAction(id: string): Promise<ActionState> {
+  const { ctx, sessionId } = await requireUser();
+  const res = await runAction(async () => {
+    await revokeMySession(ctx, id, sessionId);
+    return { ok: true, message: "Perangkat itu sudah dikeluarkan." };
+  });
+  revalidatePath("/pengaturan");
+  return res;
+}
+
+/** Keluar dari semua perangkat lain (sesi ini tetap login). */
+export async function revokeOtherSessionsAction(): Promise<ActionState> {
+  const { ctx, sessionId } = await requireUser();
+  const res = await runAction(async () => {
+    const n = await revokeMyOtherSessions(ctx, sessionId);
+    return { ok: true, message: n ? `${n} perangkat lain dikeluarkan.` : "Nggak ada perangkat lain yang login." };
+  });
+  revalidatePath("/pengaturan");
+  return res;
 }

@@ -24,7 +24,7 @@ export async function requireUser() {
     role: membership.role,
     source: "web",
   };
-  return { user: session.user, ctx };
+  return { user: session.user, ctx, sessionId: session.id };
 }
 
 /** Halaman khusus pemilik (usaha, hutang, investasi, impor): anggota lain dapat 404. */

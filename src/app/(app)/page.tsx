@@ -5,7 +5,7 @@ import { getDashboard } from "@/server/services/dashboard";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { BarList } from "@/components/ui/bar-list";
 import { LinkButton } from "@/components/ui/button";
-import { Card, CardHeader, EmptyState } from "@/components/ui/card";
+import { Badge, Card, CardHeader, EmptyState } from "@/components/ui/card";
 import { Money } from "@/components/ui/money";
 import { ProgressBar } from "@/components/ui/progress";
 import { DapurCard } from "@/components/dapur/dapur-card";
@@ -159,7 +159,7 @@ export default async function DashboardPage() {
         {(d.family.wallets.length > 0 || d.family.partners.length > 0 || d.dapur.count > 0 || d.dapur.budget !== null) && <DapurCard d={d.dapur} />}
         {(d.family.wallets.length > 0 || d.family.partners.length > 0) && (
           <Card>
-            <CardHeader title="Dompet keluarga" subtitle="Pasangan cuma kelihatan totalnya" />
+            <CardHeader title="Dompet keluarga" subtitle="Mode tertutup: totalnya saja. Mode bersama: rinciannya juga." />
             <dl className="space-y-1 px-4 py-4 text-sm sm:px-5">
               {d.family.wallets.map((w) => (
                 <div key={w.id} className="flex justify-between gap-2">
@@ -175,10 +175,22 @@ export default async function DashboardPage() {
               ))}
               {d.family.partners.map((p) => (
                 <div key={p.userId} className="pt-2 text-slate-600">
-                  <p className="font-medium text-slate-800">{p.name}</p>
+                  <p className="font-medium text-slate-800">
+                    {p.name} <Badge tone={p.accounts ? "green" : "slate"}>{p.accounts ? "Bersama" : "Tertutup"}</Badge>
+                  </p>
                   <p>
                     Saldo {formatRupiah(p.balance)} · keluar bulan ini {formatRupiah(p.monthExpense)}
                   </p>
+                  {p.accounts && p.accounts.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-xs">
+                      {p.accounts.map((a, i) => (
+                        <li key={i} className="flex justify-between gap-2">
+                          <span>{a.name}</span>
+                          <Money value={a.balance} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ))}
             </dl>

@@ -6,7 +6,7 @@ Kasku = pencatat keuangan keluarga self-hosted: dashboard web (Next.js App Route
 
 - **Bahasa**: semua teks UI, pesan bot, dan pesan error pakai bahasa Indonesia santai. Komentar kode juga bahasa Indonesia.
 - **Rekening usaha**: rekening yang punya `businessId` (BRI = rekening usaha) **tidak ikut** total saldo pribadi/kekayaan bersih; ditampilkan terpisah (lihat `services/accounts.ts`, `services/businesses.ts`, `services/networth.ts`).
-- **Privasi anggota keluarga** (`server/access.ts`): pemilik (Rafa, role owner) + anggota (istri, role member). Rekening/dompet cuma kelihatan rinci ke pemiliknya (`Account.ownerUserId`), kecuali `shared`. Transaksi kelihatan kalau salah satu rekeningnya kelihatan, atau kalau pengeluaran bertanda Dapur (nama rekening pasangan disamarkan). Pasangan cuma lihat TOTAL (`services/family.ts` → `familySummary`). Usaha, hutang, investasi, impor mutasi, pengaturan bot & anggota = `requireOwner`. **Setiap query baru ke Transaction/Account/Budget/Category/Receipt wajib pakai filter `*VisibleWhere(ctx)`** — tegakkan di service, bukan cuma di UI.
+- **Privasi anggota keluarga** (`server/access.ts`): pemilik (Rafa, role owner) + anggota (istri, role member). Rekening/dompet cuma kelihatan rinci ke pemiliknya (`Account.ownerUserId`), kecuali `shared`. Transaksi kelihatan kalau salah satu rekeningnya kelihatan, atau kalau pengeluaran bertanda Dapur (nama rekening pasangan disamarkan). Bawaannya pasangan cuma lihat TOTAL (`services/family.ts` → `familySummary`). Mode privasi per anggota (`HouseholdMember.visibility`, `services/sharing.ts`): `private` (tertutup, bawaan) / `transparent` (bersama: transaksi terkonfirmasi di rekening pribadinya kelihatan anggota lain, HANYA-BACA, tanpa usaha/hutang/investasi; laporan tetap uang sendiri). Cuma pemilik dompet sendiri yang bisa ganti mode (`setMyVisibility`), owner tidak bisa membuka paksa; jangan tambah mode ketiga. Usaha, hutang, investasi, impor mutasi, pengaturan bot & anggota = `requireOwner`. **Setiap query baru ke Transaction/Account/Budget/Category/Receipt wajib pakai filter `*VisibleWhere(ctx)`** — tegakkan di service, bukan cuma di UI.
 - **Banyak keluarga** (`services/signup.ts`): `TELEGRAM_ALLOWED_USER_IDS` cuma pemilik instalasi (tertaut ke admin server `User.isPlatformAdmin`). Peserta publik daftar pakai kode `KSD-` → household baru sendiri. Data antar household tidak boleh bocor; tes di `tests/integration/multi-keluarga.test.ts` wajib ikut diperbarui kalau nambah fitur/query baru. Migrasi harus kompatibel mundur (cuma menambah) supaya backup lama bisa dipulihkan ke versi baru.
 - **Dapur = label, bukan dompet** (`services/dapur.ts`): pengeluaran bertanda `Transaction.dapur` (otomatis dari `Category.dapur`, atau manual lewat `dapurOverride`) = belanja bersama. Uangnya tetap dari rekening asli (tanpa saldo Dapur); total, rincian & anggaran total Dapur/bulan (`Household.dapurBudget`) kelihatan berdua.
 - **Server kecil** (RAM 1,9 GB, 2 core, tanpa GPU): jangan tambah LLM lokal, AI cloud berbayar, atau dependensi/proses berat. "Pintar" = aturan + model ringan (`lib/ml/category-model.ts`).
@@ -28,7 +28,7 @@ src/lib/                   fungsi murni tanpa I/O (gampang dites)
                            wallet-text (transfer gajian dapur/jajan ke dompet istri, kata dapur/pribadi)
   import/                  parser mutasi: bca-pdf.ts, bri-csv.ts, types.ts
   ml/                      model kategori ringan + seed-examples
-  money.ts dates.ts recurring.ts analysis-period.ts csv.ts
+  money.ts dates.ts recurring.ts analysis-period.ts csv.ts user-agent.ts (nama perangkat sesi)
 src/server/
   services/                LOGIKA BISNIS — semua pintu (UI, bot, worker) lewat sini
                            transactions, accounts, categories, budgets, debts, investments,
@@ -36,13 +36,15 @@ src/server/
                            category-model, notification-settings, dashboard, networth,
                            family (undangan anggota, dompet Pribadi, total pasangan),
                            dapur (total/rincian/anggaran Dapur bersama + peringatan),
-                           signup (kode daftar KSD- → keluarga BARU lewat bot atau halaman Masuk, admin server),
+                           signup (kode daftar KSD- → keluarga BARU lewat bot atau halaman Masuk, admin server;
+                           bisa tanpa batas waktu, dicabut = dihapus),
                            telegram-link (kode sambung KST-: akun web → Telegram belakangan),
-                           admin (panel /admin: daftar keluarga tanpa nominal, nonaktifkan)
+                           admin (panel /admin: daftar keluarga tanpa nominal, nonaktifkan),
+                           sharing (mode privasi tertutup/bersama + riwayat), sessions (sesi login, panel admin)
   telegram/                bot: bot.ts (setup), handlers.ts (registerHandlers), commands.ts,
                            multi.ts (multi-transaksi), questions.ts (tanya jawab), recurring.ts,
                            statement.ts (impor mutasi via bot), format.ts (format pesan),
-                           family.ts (kode undangan, /undang /akun /dompet /dapur, transfer ke dompet),
+                           family.ts (kode undangan, /undang /mode /akun /dompet /dapur, transfer ke dompet),
                            signup.ts (daftar keluarga baru pakai KSD-, /kodedaftar)
   notifications/           reminders.ts, summaries.ts (ringkasan harian/mingguan), telegram-sender.ts
   receipts/ + queue/       OCR struk (tesseract/http/mock) lewat antrean BullMQ

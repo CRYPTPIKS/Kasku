@@ -27,6 +27,14 @@ enum ThemePreference {
   dark
 }
 
+// Mode privasi dompet/rekening pribadi seorang anggota terhadap anggota lain sekeluarga.
+// private = cuma totalnya yang kelihatan (bawaan); transparent = semua transaksinya kelihatan
+// (hanya-baca). Cuma pemilik dompet itu sendiri yang boleh menyalakan transparent.
+enum MemberVisibility {
+  private
+  transparent
+}
+
 enum HouseholdRole {
   owner
   admin
@@ -52,6 +60,8 @@ model Household {
   dapurBudget          Decimal?  @db.Decimal(18, 2)
   // Kode daftar yang dipakai saat keluarga ini mendaftar sendiri (null = dibuat admin/skrip).
   signupCodeId         String?
+  // Salinan catatan kode daftar, tetap ada walau kodenya sudah dicabut (dihapus).
+  signupCodeLabel      String?
   // Dinonaktifkan admin server (versi publik): bot, dashboard & pengingat berhenti, data tetap ada.
   disabledAt           DateTime? @db.Timestamptz(3)
   createdAt            DateTime  @default(now()) @db.Timestamptz(3)
@@ -131,11 +141,15 @@ model User {
 }
 
 model HouseholdMember {
-  id          String        @id @default(cuid())
-  householdId String
-  userId      String
-  role        HouseholdRole @default(member)
-  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  id                  String           @id @default(cuid())
+  householdId         String
+  userId              String
+  role                HouseholdRole    @default(member)
+  // Mode privasi rekening pribadi anggota ini (lihat server/access.ts).
+  visibility          MemberVisibility @default(private)
+  // Kapan mode terakhir diganti (null = belum pernah diganti sejak bergabung).
+  visibilityChangedAt DateTime?        @db.Timestamptz(3)
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
 
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -147,17 +161,19 @@ model HouseholdMember {
 // anggota mengirim kode itu ke bot Telegram yang sama → akun langsung tersambung.
 // Yang disimpan hanya hash kodenya.
 model HouseholdInvite {
-  id          String        @id @default(cuid())
+  id          String           @id @default(cuid())
   householdId String
-  codeHash    String        @unique
-  role        HouseholdRole @default(member)
+  codeHash    String           @unique
+  role        HouseholdRole    @default(member)
   // Nama panggilan anggota (mis. "Istri"), dipakai untuk nama dompet pribadinya.
   label       String
+  // Mode privasi awal anggota baru (bisa diganti anggota itu sendiri kapan saja).
+  visibility  MemberVisibility @default(private)
   createdById String?
-  expiresAt   DateTime      @db.Timestamptz(3)
-  usedAt      DateTime?     @db.Timestamptz(3)
+  expiresAt   DateTime         @db.Timestamptz(3)
+  usedAt      DateTime?        @db.Timestamptz(3)
   usedById    String?
-  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
 
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
@@ -168,17 +184,21 @@ model HouseholdInvite {
 // mengirim kode ini ke bot → dapat household sendiri (terpisah dari keluarga lain).
 // Yang disimpan hanya hash kodenya.
 model SignupCode {
-  id          String    @id @default(cuid())
-  codeHash    String    @unique
+  id           String    @id @default(cuid())
+  codeHash     String    @unique
   // Catatan admin, mis. "Uji coba Desember".
-  label       String
+  label        String
   // Berapa keluarga yang boleh daftar pakai kode ini.
-  maxUses     Int       @default(1)
-  usedCount   Int       @default(0)
-  expiresAt   DateTime  @db.Timestamptz(3)
-  revokedAt   DateTime? @db.Timestamptz(3)
-  createdById String?
-  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  maxUses      Int       @default(1)
+  usedCount    Int       @default(0)
+  // Kode "tanpa batas waktu" tetap diisi tanggal jauh (9999-12-31) supaya image lama
+  // (rollback) tetap bisa membaca & memvalidasinya.
+  expiresAt    DateTime  @db.Timestamptz(3)
+  neverExpires Boolean   @default(false)
+  // Kode yang dicabut sekarang dihapus; kolom ini cuma untuk data lama.
+  revokedAt    DateTime? @db.Timestamptz(3)
+  createdById  String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
 
   households Household[]
 

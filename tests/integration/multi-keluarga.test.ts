@@ -31,6 +31,9 @@ import { getReceiptForViewer, ingestReceipt, listReceipts } from "@/server/recei
 import { deliverPendingNotifications, generateReminders } from "@/server/notifications/reminders";
 import { weeklySummaryText } from "@/server/notifications/summaries";
 import { parseSignupArgs } from "@/server/telegram/signup";
+import { familyVisibility, myVisibility, setMyVisibility } from "@/server/services/sharing";
+import { listAllSessionsForAdmin, listMySessions, revokeMySession } from "@/server/services/sessions";
+import { createSession } from "@/server/auth/session";
 import { currentMonthRange } from "@/lib/dates";
 import { resetDb, setupHousehold } from "./helpers";
 import { createTestBot } from "./telegram-harness";
@@ -182,9 +185,11 @@ describe("daftar keluarga baru pakai kode KSD-", () => {
   });
 
   it("argumen /kodedaftar", () => {
-    expect(parseSignupArgs("")).toEqual({ maxUses: 1, label: null });
-    expect(parseSignupArgs("5 Teman kantor")).toEqual({ maxUses: 5, label: "Teman kantor" });
-    expect(parseSignupArgs("Uji coba")).toEqual({ maxUses: 1, label: "Uji coba" });
+    expect(parseSignupArgs("")).toEqual({ maxUses: 1, label: null, noExpiry: false });
+    expect(parseSignupArgs("5 Teman kantor")).toEqual({ maxUses: 5, label: "Teman kantor", noExpiry: false });
+    expect(parseSignupArgs("Uji coba")).toEqual({ maxUses: 1, label: "Uji coba", noExpiry: false });
+    expect(parseSignupArgs("5 selamanya Teman kantor")).toEqual({ maxUses: 5, label: "Teman kantor", noExpiry: true });
+    expect(parseSignupArgs("tanpabatas")).toEqual({ maxUses: 1, label: null, noExpiry: true });
   });
 });
 
@@ -312,6 +317,34 @@ describe("daftar keluarga baru dari halaman Masuk (web)", () => {
 });
 
 describe("isolasi data antar keluarga", () => {
+  it("mode bersama cuma berlaku di dalam keluarganya sendiri, sesi & kode daftar tetap terpisah", async () => {
+    const b = await budiSignsUp();
+    const [accB] = await listAccounts(b.ctx);
+    await createTransaction(b.ctx, { type: "expense", amount: 31_000, occurredAt: new Date(), fromAccountId: accB!.id, description: "belanja Budi" });
+    await createTransaction(a.ctx, { type: "expense", amount: 41_000, occurredAt: new Date(), fromAccountId: a.bca.id, description: "belanja Rafa" });
+    // Dua-duanya buka dompet: tetap tidak boleh nyebrang keluarga.
+    await setMyVisibility(a.ctx, "transparent");
+    await setMyVisibility(b.ctx, "transparent");
+    const seenByB = (await listTransactions(b.ctx, { pageSize: 100 })).items.map((x) => x.description);
+    const seenByA = (await listTransactions(a.ctx, { pageSize: 100 })).items.map((x) => x.description);
+    expect(seenByB).not.toContain("belanja Rafa");
+    expect(seenByA).not.toContain("belanja Budi");
+    expect(await exportTransactionsCsv(b.ctx, {})).not.toContain("belanja Rafa");
+    expect((await familySummary(b.ctx)).partners).toEqual([]);
+    expect((await familyVisibility(b.ctx)).members.map((m) => m.name)).toEqual(["Budi"]);
+    // Ganti mode keluarga B tidak menyentuh anggota keluarga A.
+    await setMyVisibility(b.ctx, "private");
+    expect((await myVisibility(a.ctx)).visibility).toBe("transparent");
+    // Sesi: peserta tidak bisa melihat/mengeluarkan sesi keluarga lain.
+    await createSession(a.user.id, {});
+    const rafaSession = await prisma.session.findFirstOrThrow({ where: { userId: a.user.id } });
+    await expect(revokeMySession(b.ctx, rafaSession.id, null)).rejects.toThrow(/tidak ditemukan/);
+    await expect(listAllSessionsForAdmin(b.ctx, null)).rejects.toThrow("khusus admin server");
+    expect((await listMySessions(b.ctx, null)).map((s) => s.id)).not.toContain(rafaSession.id);
+    // Kode daftar cuma urusan admin server.
+    await expect(revokeSignupCode(b.ctx, "apa-saja")).rejects.toThrow("khusus admin server");
+  });
+
   it("daftar & ringkasan keluarga B tidak memuat apa pun dari keluarga A", async () => {
     const s = await seedFamilyA();
     const b = await budiSignsUp();

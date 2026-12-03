@@ -14,4 +14,5 @@ export const BOT_COMMANDS = [
   { command: "batal", description: "Batalkan input yang berjalan" },
   { command: "bantuan", description: "Cara memakai bot" },
   { command: "privasi", description: "Siapa yang bisa lihat datamu" },
+  { command: "mode", description: "Mode privasi dompetmu: tertutup/bersama" },
 ];

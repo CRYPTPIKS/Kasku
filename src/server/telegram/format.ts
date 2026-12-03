@@ -141,7 +141,8 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /investasi — ringkasan investasi
 /dapur — belanja Dapur bulan ini & sisa anggaran
 /dompet — Dapur, dompet pribadi & total pasangan
-/undang — kode undangan anggota keluarga (pemilik)
+/undang — kode undangan anggota keluarga (pemilik), mis. /undang istri transparan
+/mode — mode privasi dompetmu: tertutup atau bersama
 /akun — tautan atur login dashboard
 /privasi — siapa yang bisa lihat datamu
 /batal — batalkan input yang sedang berjalan

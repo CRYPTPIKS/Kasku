@@ -51,7 +51,28 @@ export default async function TransactionDetailPage({
       {sp.duplicated && <Alert tone="green">Transaksi berhasil diduplikasi. Ini salinannya — ubah bila perlu.</Alert>}
       {sp.error && <Alert>{sp.error}</Alert>}
 
-      {t.deletedAt ? (
+      {t.viewOnly && !t.deletedAt ? (
+        <Card className="p-4 sm:p-6">
+          <p className="mb-1 text-lg font-semibold">
+            <Money value={Number(t.amount)} />
+          </p>
+          <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
+            <dt className="text-slate-500">Jenis</dt>
+            <dd>{TRANSACTION_TYPE_LABELS[t.type]}</dd>
+            <dt className="text-slate-500">Kategori</dt>
+            <dd>{t.splits.length ? t.splits.map((s) => s.category?.name ?? "Tanpa kategori").join(", ") : (t.category?.name ?? "-")}</dd>
+            <dt className="text-slate-500">Rekening</dt>
+            <dd>{t.type === "transfer" ? `${t.fromAccount?.name ?? "?"} → ${t.toAccount?.name ?? "?"}` : (t.fromAccount?.name ?? t.toAccount?.name ?? "-")}</dd>
+            {t.merchant && (<><dt className="text-slate-500">Toko</dt><dd>{t.merchant}</dd></>)}
+            {t.note && (<><dt className="text-slate-500">Catatan</dt><dd>{t.note}</dd></>)}
+            <dt className="text-slate-500">Dicatat</dt>
+            <dd>{t.createdBy?.name ?? "-"}</dd>
+          </dl>
+          <p className="mt-4 text-xs text-slate-500">
+            Ini transaksi pribadi anggota lain (mode bersama atau belanja Dapur). Kamu cuma bisa melihat, nggak bisa mengubah atau menghapus.
+          </p>
+        </Card>
+      ) : t.deletedAt ? (
         <Card className="p-5">
           <p className="mb-1 text-lg font-semibold">
             <Money value={Number(t.amount)} />

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { formatDateTime } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { requireUser } from "@/server/auth/current";
 import { prisma } from "@/server/db";
 import { isTelegramConfigured } from "@/server/telegram/config";
@@ -7,7 +7,20 @@ import { PasswordForm } from "@/components/settings/password-form";
 import { ActionForm } from "@/components/ui/action-form";
 import { categoryModelStatus } from "@/server/services/category-model";
 import { getNotificationSettings } from "@/server/services/notification-settings";
-import { createInviteAction, createTelegramLinkAction, removeMemberAction, retrainCategoryModelAction, setSmartCategoryAction, updateNotificationSettingsAction } from "./actions";
+import {
+  createInviteAction,
+  createTelegramLinkAction,
+  removeMemberAction,
+  retrainCategoryModelAction,
+  revokeOtherSessionsAction,
+  revokeSessionAction,
+  setMyVisibilityAction,
+  setSmartCategoryAction,
+  updateNotificationSettingsAction,
+} from "./actions";
+import { ConfirmButton } from "@/components/ui/confirm-button";
+import { familyVisibility, VISIBILITY_LABELS } from "@/server/services/sharing";
+import { listMySessions } from "@/server/services/sessions";
 import { isOwner } from "@/server/access";
 import { activeInvite, listMembers } from "@/server/services/family";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui/card";
@@ -18,14 +31,17 @@ export const metadata: Metadata = { title: "Pengaturan" };
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ baru?: string }> }) {
   const { baru } = await searchParams;
-  const { user, ctx } = await requireUser();
+  const { user, ctx, sessionId } = await requireUser();
   const telegramReady = isTelegramConfigured();
   const owner = isOwner(ctx);
-  const [household, sessions, telegramIds] = await Promise.all([
+  const [household, sessions, telegramIds, privacy] = await Promise.all([
     prisma.household.findUniqueOrThrow({ where: { id: ctx.householdId } }),
-    prisma.session.findMany({ where: { userId: user.id, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, take: 10 }),
+    listMySessions(ctx, sessionId),
     prisma.telegramIdentity.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
+    familyVisibility(ctx),
   ]);
+  const me = privacy.members.find((m) => m.isSelf);
+  const otherSessions = sessions.filter((s) => !s.isCurrent).length;
   // Bagian di bawah khusus pemilik: pengaturan bot, ringkasan, anggota keluarga.
   const [smart, notif, members, invite] = owner
     ? await Promise.all([categoryModelStatus(ctx), getNotificationSettings(ctx), listMembers(ctx), activeInvite(ctx)])
@@ -81,22 +97,105 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <Badge>{user.twoFactorEnabled ? "Aktif" : "Belum tersedia"}</Badge> Akan hadir di versi berikutnya.
               </p>
             </div>
-            <div>
-              <p className="font-medium">Sesi aktif</p>
-              <ul className="mt-1 space-y-1 text-slate-600">
-                {sessions.map((s) => (
-                  <li key={s.id} className="truncate">
-                    {s.userAgent?.slice(0, 60) ?? "Perangkat"} · {formatDateTime(s.lastSeenAt)}
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
         </div>
       </Card>
+      <Card>
+        <CardHeader
+          title={`Sesi aktif akun lo (${user.name})`}
+          subtitle="Perangkat yang lagi login ke dashboard. Ada yang nggak lo kenal? Keluarkan, lalu ganti kata sandi."
+          action={
+            otherSessions > 0 ? (
+              <ConfirmButton
+                action={revokeOtherSessionsAction}
+                label="Keluar dari semua perangkat lain"
+                title="Keluar dari semua perangkat lain?"
+                description={`${otherSessions} perangkat lain harus login ulang. Sesi ini tetap login.`}
+                confirmLabel="Ya, keluarkan"
+                variant="secondary"
+              />
+            ) : undefined
+          }
+        />
+        <ul className="divide-y divide-slate-100 text-sm">
+          {sessions.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+              <span className="min-w-0">
+                <span className="font-medium text-slate-800">{s.device}</span> {s.isCurrent && <Badge tone="blue">Sesi ini</Badge>}
+                <span className="block text-xs text-slate-500">
+                  Terakhir aktif {formatDateTime(s.lastSeenAt)} · login {formatDateTime(s.createdAt)}
+                </span>
+              </span>
+              {!s.isCurrent && (
+                <ConfirmButton
+                  action={revokeSessionAction.bind(null, s.id)}
+                  label="Keluarkan"
+                  title={`Keluarkan ${s.device}?`}
+                  description="Perangkat itu harus login ulang."
+                  confirmLabel="Ya, keluarkan"
+                  variant="secondary"
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+      {(privacy.members.length > 1 || me?.visibility === "transparent") && me && (
+        <Card>
+          <CardHeader
+            title="Mode privasi"
+            subtitle="Tiap orang atur dompet & rekening pribadinya sendiri. Nggak ada yang bisa membuka dompet orang lain, termasuk pemilik keluarga."
+          />
+          <div className="space-y-4 p-4 text-sm text-slate-600 sm:p-5">
+            <ul className="space-y-1">
+              {privacy.members.map((m) => (
+                <li key={m.userId}>
+                  <span className="font-medium text-slate-800">{m.isSelf ? `${m.name} (lo)` : m.name}</span>:{" "}
+                  <Badge tone={m.visibility === "transparent" ? "green" : "slate"}>{VISIBILITY_LABELS[m.visibility]}</Badge> sejak {formatDate(m.since)}
+                </li>
+              ))}
+            </ul>
+            <p>
+              <b>Tertutup</b>: anggota lain cuma lihat total saldo & pengeluaran lo. <b>Bersama</b>: semua transaksi pribadi lo kelihatan (cuma bisa
+              dilihat, nggak bisa diubah). Rekening usaha, hutang & investasi tetap nggak kelihatan. Menutup berlaku saat itu juga.
+            </p>
+            {me.visibility === "transparent" ? (
+              <ConfirmButton
+                action={setMyVisibilityAction.bind(null, "private")}
+                label="Tutup dompet gua (tertutup)"
+                title="Ganti ke mode tertutup?"
+                description="Mulai sekarang anggota lain cuma lihat total saldo & pengeluaran lo."
+                confirmLabel="Ya, tutup"
+                variant="secondary"
+              />
+            ) : (
+              <ConfirmButton
+                action={setMyVisibilityAction.bind(null, "transparent")}
+                label="Buka dompet gua (bersama)"
+                title="Ganti ke mode bersama?"
+                description="Anggota keluarga bisa melihat semua transaksi di dompet & rekening pribadi lo (tanpa bisa mengubah). Bisa ditutup lagi kapan saja."
+                confirmLabel="Ya, buka"
+                variant="secondary"
+              />
+            )}
+            {privacy.history.length > 0 && (
+              <div>
+                <p className="font-medium text-slate-800">Riwayat perubahan</p>
+                <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
+                  {privacy.history.map((h, i) => (
+                    <li key={i}>
+                      {formatDateTime(h.at)} · {h.name} → {VISIBILITY_LABELS[h.visibility]}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
       {owner && (
         <Card>
-          <CardHeader title="Anggota keluarga" subtitle="Anggota punya akun & dompet sendiri. Rincian pribadi masing-masing tidak saling kelihatan, cuma totalnya." />
+          <CardHeader title="Anggota keluarga" subtitle="Anggota punya akun & dompet sendiri. Bawaannya tertutup (cuma totalnya yang kelihatan); tiap orang bisa membuka dompetnya sendiri di Mode privasi." />
           <div className="space-y-4 p-4 text-sm text-slate-600 sm:p-5">
             <ul className="divide-y divide-slate-100">
               {members.map((m) => (
@@ -117,7 +216,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </ul>
             {invite && (
               <p>
-                Ada kode undangan aktif untuk <b>{invite.label}</b> sampai {formatDateTime(invite.expiresAt)}. Bikin kode baru akan membatalkan kode lama.
+                Ada kode undangan aktif untuk <b>{invite.label}</b> (mode awal {VISIBILITY_LABELS[invite.visibility]}) sampai {formatDateTime(invite.expiresAt)}. Bikin kode baru akan membatalkan kode lama.
               </p>
             )}
             <ActionForm action={createInviteAction} submitLabel="Bikin kode undangan" submitSize="sm" className="space-y-2">
@@ -125,9 +224,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 Panggilan anggota (untuk nama dompet pribadinya)
               </label>
               <input id="inviteLabel" name="label" className="input" defaultValue="Istri" maxLength={30} />
+              <label className="label" htmlFor="inviteVisibility">
+                Mode privasi awal anggota
+              </label>
+              <select id="inviteVisibility" name="visibility" className="input" defaultValue="private">
+                <option value="private">Tertutup: saling lihat total saja (disarankan)</option>
+                <option value="transparent">Bersama: transaksi pribadinya kelihatan keluarga</option>
+              </select>
               <p className="text-xs text-slate-500">
                 Kode berlaku 48 jam, sekali pakai. Anggota cukup kirim kode itu ke bot Kasku di Telegram-nya. Dompet pribadinya dibuat otomatis, dan belanja
-                kategori Dapur dari kalian berdua masuk hitungan Dapur bersama. Kode juga bisa dibuat lewat bot dengan /undang.
+                kategori Dapur dari kalian berdua masuk hitungan Dapur bersama. Mode awal cuma titik mulai: setelah gabung, cuma anggota itu sendiri yang
+                bisa mengganti modenya. Kode juga bisa dibuat lewat bot dengan /undang (mis. /undang istri transparan).
               </p>
             </ActionForm>
           </div>
@@ -137,7 +244,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <Card>
           <CardHeader title="Akun keluarga" />
           <p className="p-4 text-sm text-slate-600 sm:p-5">
-            Kamu anggota keluarga di ruang keuangan ini. Rincian dompet pribadimu cuma kelihatan buat kamu; pasangan cuma lihat totalnya. Belanja Dapur
+            Kamu anggota keluarga di ruang keuangan ini. Rincian dompet pribadimu cuma kelihatan buat kamu kecuali kamu pilih mode bersama di atas;
+            mode tertutup = pasangan cuma lihat totalnya. Belanja Dapur
             (total, rincian & anggarannya) kelihatan berdua. Pengaturan bot, usaha, hutang, investasi, dan impor mutasi diatur oleh pemilik.
           </p>
         </Card>

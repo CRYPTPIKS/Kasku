@@ -28,7 +28,7 @@ import { getCategoryPredictor } from "../services/category-model";
 import { handleMultiCallback, startMulti } from "./multi";
 import { handleStatementDocument, isStatementDocument } from "./statement";
 import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./recurring";
-import { cmdAkun, cmdDapur, cmdDompet, cmdUndang, expenseDefaults, handleWalletCallback, handleWalletText, joinWithInvite } from "./family";
+import { cmdAkun, cmdDapur, cmdDompet, cmdMode, cmdUndang, expenseDefaults, handleWalletCallback, handleWalletText, joinWithInvite } from "./family";
 import { INVITE_CODE_RE } from "../services/family";
 import { SIGNUP_CODE_RE } from "../services/signup";
 import { LINK_CODE_RE } from "../services/telegram-link";
@@ -628,6 +628,7 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("dompet", cmdDompet);
   bot.command("dapur", cmdDapur);
   bot.command("undang", cmdUndang);
+  bot.command("mode", cmdMode);
   bot.command("akun", cmdAkun);
   bot.command("kodedaftar", cmdKodeDaftar);
   bot.command("batal", async (ctx) => {

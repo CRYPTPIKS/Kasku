@@ -5,7 +5,7 @@
  *   /daftar KSD-XXXXXX) → dapat keluarga baru sendiri, terpisah dari keluarga lain.
  * - Akun yang daftar dari web mengirim "KST-XXXXXX" (kode sambung dari Pengaturan) →
  *   akun Telegram ini tersambung ke akun web itu.
- * - /kodedaftar [jumlah] [catatan] (khusus admin server): bikin kode daftar.
+ * - /kodedaftar [jumlah] [selamanya] [catatan] (khusus admin server): bikin kode daftar.
  */
 import type { Context } from "grammy";
 import { formatDateTime } from "@/lib/dates";
@@ -84,21 +84,31 @@ export async function linkWithCode(ctx: Context, code: string) {
   }
 }
 
-/** Urai argumen /kodedaftar: angka pertama = jumlah keluarga, sisanya catatan. */
-export function parseSignupArgs(raw: string): { maxUses: number; label: string | null } {
-  const m = /^\s*(\d{1,3})?\s*(.*)$/s.exec(raw ?? "")!;
-  return { maxUses: m[1] ? Number(m[1]) : 1, label: m[2]!.trim() || null };
+/**
+ * Urai argumen /kodedaftar: angka pertama = jumlah keluarga, kata "selamanya" (atau
+ * "tanpabatas") = tanpa batas waktu, sisanya catatan.
+ */
+export function parseSignupArgs(raw: string): { maxUses: number; label: string | null; noExpiry: boolean } {
+  let noExpiry = false;
+  const rest = (raw ?? "").replace(/(^|\s)(selamanya|tanpa-?batas)(?=\s|$)/gi, () => {
+    noExpiry = true;
+    return " ";
+  });
+  const m = /^\s*(\d{1,3})?\s*(.*)$/s.exec(rest)!;
+  return { maxUses: m[1] ? Number(m[1]) : 1, label: m[2]!.replace(/\s+/g, " ").trim() || null, noExpiry };
 }
 
 export async function cmdKodeDaftar(ctx: BotContext) {
   const args = parseSignupArgs(typeof ctx.match === "string" ? ctx.match : "");
-  const c = await createSignupCode(ctx.state.svc, { maxUses: args.maxUses, label: args.label });
+  const c = await createSignupCode(ctx.state.svc, { maxUses: args.maxUses, label: args.label, noExpiry: args.noExpiry });
   return ctx.reply(
     [
       `Kode daftar keluarga baru (<b>${esc(c.label)}</b>):`,
       `<code>${esc(c.code)}</code>`,
       "",
-      `Bisa dipakai ${c.maxUses} keluarga, berlaku sampai ${esc(formatDateTime(c.expiresAt))}.`,
+      c.expiresAt
+        ? `Bisa dipakai ${c.maxUses} keluarga, berlaku sampai ${esc(formatDateTime(c.expiresAt))}.`
+        : `Bisa dipakai ${c.maxUses} keluarga, tanpa batas waktu (aktif sampai dicabut dari menu Admin server).`,
       `Peserta buka bot ini lalu kirim kodenya, atau isi di halaman Masuk dashboard: ${esc(env().APP_URL.replace(/\/$/, ""))}/login?kode=${esc(c.code)}`,
       "Mereka dapat ruang keuangan sendiri, nggak bisa lihat data kamu, dan ID Telegram-nya nggak perlu dimasukkan ke TELEGRAM_ALLOWED_USER_IDS.",
     ].join("\n"),

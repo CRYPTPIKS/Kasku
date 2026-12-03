@@ -4,7 +4,8 @@ import { prisma, type Tx } from "../db";
 import { AppError, notFound } from "../errors";
 import { canWrite, isAdmin, type ServiceContext } from "../context";
 import { writeAudit } from "../audit";
-import { canSeeAccount, categoryVisibleWhere, HIDDEN_ACCOUNT_NAME, transactionVisibleWhere } from "../access";
+import { canReadAccount, canSeeAccount, categoryVisibleWhere, HIDDEN_ACCOUNT_NAME, NO_SHARING, transactionVisibleWhere, type SharingView } from "../access";
+import { loadSharingView } from "./sharing";
 import { buildLedgerLines, usesCategory } from "../ledger";
 import { recomputeDebt } from "./debt-balance";
 import {
@@ -17,8 +18,8 @@ import {
 
 const transactionInclude = {
   category: { select: { id: true, name: true, icon: true, color: true, kind: true } },
-  fromAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true } },
-  toAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true } },
+  fromAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true, businessId: true } },
+  toAccount: { select: { id: true, name: true, shared: true, ownerUserId: true, walletKind: true, businessId: true } },
   splits: { include: { category: { select: { id: true, name: true, icon: true } } }, orderBy: { sortOrder: "asc" } },
   tags: { include: { tag: { select: { id: true, name: true } } } },
   attachments: true,
@@ -31,19 +32,27 @@ export type TransactionWithRelations = Prisma.TransactionGetPayload<{ include: t
 /**
  * Samarkan nama rekening pribadi orang lain yang ikut muncul di transaksi yang
  * kelihatan (mis. belanja Dapur dari BCA Rafa dilihat istri). Dompet tetap
- * bernama aslinya (mis. "Pribadi Istri") karena itu bukan rahasia.
+ * bernama aslinya (mis. "Pribadi Istri") karena itu bukan rahasia. Rekening anggota
+ * yang memilih mode bersama tidak disamarkan (lewat `view`; tanpa `view` = samarkan).
+ * `viewOnly` = transaksi orang lain yang cuma boleh dilihat, tidak bisa diubah dari akun ini.
  */
-export function maskTransaction<T extends Pick<TransactionWithRelations, "fromAccount" | "toAccount">>(ctx: ServiceContext, t: T): T {
-  const mask = (a: T["fromAccount"]) => (a && !a.walletKind && !canSeeAccount(ctx, a) ? { ...a, name: HIDDEN_ACCOUNT_NAME } : a);
-  return { ...t, fromAccount: mask(t.fromAccount), toAccount: mask(t.toAccount) };
+export function maskTransaction<T extends Pick<TransactionWithRelations, "fromAccount" | "toAccount" | "createdById">>(
+  ctx: ServiceContext,
+  t: T,
+  view: SharingView = NO_SHARING,
+): T & { viewOnly: boolean } {
+  const mask = (a: T["fromAccount"]) => (a && !a.walletKind && !canReadAccount(ctx, view, a) ? { ...a, name: HIDDEN_ACCOUNT_NAME } : a);
+  return { ...t, fromAccount: mask(t.fromAccount), toAccount: mask(t.toAccount), viewOnly: !isEditable(ctx, t) };
 }
 
-/** Boleh mengubah/menghapus: semua rekeningnya kelihatan, atau dia sendiri yang mencatat. */
+/** Boleh mengubah/menghapus: semua rekeningnya milik sendiri/bersama, atau dia sendiri yang mencatat. */
+function isEditable(ctx: ServiceContext, t: Pick<TransactionWithRelations, "fromAccount" | "toAccount" | "createdById">) {
+  if (t.createdById && t.createdById === ctx.userId) return true;
+  return [t.fromAccount, t.toAccount].every((a) => !a || canSeeAccount(ctx, a));
+}
+
 function assertEditable(ctx: ServiceContext, t: Pick<TransactionWithRelations, "fromAccount" | "toAccount" | "createdById">) {
-  if (t.createdById && t.createdById === ctx.userId) return;
-  for (const a of [t.fromAccount, t.toAccount]) {
-    if (a && !canSeeAccount(ctx, a)) throw new AppError("Transaksi ini melibatkan rekening pribadi pasangan, jadi tidak bisa diubah dari akunmu.", "forbidden");
-  }
+  if (!isEditable(ctx, t)) throw new AppError("Transaksi ini melibatkan rekening pribadi pasangan, jadi tidak bisa diubah dari akunmu.", "forbidden");
 }
 
 function assertWrite(ctx: ServiceContext) {
@@ -324,8 +333,12 @@ export async function deleteTransaction(ctx: ServiceContext, id: string) {
 export async function restoreTransaction(ctx: ServiceContext, id: string) {
   if (!isAdmin(ctx)) throw new AppError("Hanya admin yang bisa memulihkan transaksi.", "forbidden");
   return prisma.$transaction(async (tx) => {
-    const before = await tx.transaction.findFirst({ where: { id, householdId: ctx.householdId, NOT: { deletedAt: null }, ...transactionVisibleWhere(ctx) } });
+    const before = await tx.transaction.findFirst({
+      where: { id, householdId: ctx.householdId, NOT: { deletedAt: null }, ...transactionVisibleWhere(ctx, { includeShared: false }) },
+      include: transactionInclude,
+    });
     if (!before) throw notFound("Transaksi terhapus");
+    assertEditable(ctx, before);
     const after = await tx.transaction.update({
       where: { id },
       data: { deletedAt: null, deletedById: null, updatedById: ctx.userId },
@@ -342,7 +355,7 @@ export async function getTransaction(ctx: ServiceContext, id: string, opts: { in
     include: transactionInclude,
   });
   if (!t) throw notFound("Transaksi");
-  return maskTransaction(ctx, t);
+  return maskTransaction(ctx, t, await loadSharingView(ctx));
 }
 
 export function buildTransactionWhere(ctx: ServiceContext, raw: TransactionFilter): Prisma.TransactionWhereInput {
@@ -383,7 +396,7 @@ export function buildTransactionWhere(ctx: ServiceContext, raw: TransactionFilte
 export async function listTransactions(ctx: ServiceContext, raw: TransactionFilter = {}) {
   const f = transactionFilterSchema.parse(raw);
   const where = buildTransactionWhere(ctx, raw);
-  const [items, total] = await Promise.all([
+  const [items, total, view] = await Promise.all([
     prisma.transaction.findMany({
       where,
       include: transactionInclude,
@@ -392,8 +405,9 @@ export async function listTransactions(ctx: ServiceContext, raw: TransactionFilt
       take: f.pageSize,
     }),
     prisma.transaction.count({ where }),
+    loadSharingView(ctx),
   ]);
-  return { items: items.map((t) => maskTransaction(ctx, t)), total, page: f.page, pageSize: f.pageSize, pageCount: Math.max(1, Math.ceil(total / f.pageSize)) };
+  return { items: items.map((t) => maskTransaction(ctx, t, view)), total, page: f.page, pageSize: f.pageSize, pageCount: Math.max(1, Math.ceil(total / f.pageSize)) };
 }
 
 /** Semua transaksi sesuai filter (untuk ekspor), dibatasi agar aman. */
@@ -404,7 +418,8 @@ export async function listTransactionsForExport(ctx: ServiceContext, raw: Transa
     orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }],
     take: limit,
   });
-  return items.map((t) => maskTransaction(ctx, t));
+  const view = await loadSharingView(ctx);
+  return items.map((t) => maskTransaction(ctx, t, view));
 }
 
 export async function countDrafts(ctx: ServiceContext) {

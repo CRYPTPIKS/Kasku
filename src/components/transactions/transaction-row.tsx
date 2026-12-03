@@ -17,7 +17,7 @@ export function accountLabel(t: TransactionWithRelations) {
   return t.fromAccount?.name ?? t.toAccount?.name ?? "Rekening belum dipilih";
 }
 
-export function TransactionRow({ t }: { t: TransactionWithRelations }) {
+export function TransactionRow({ t }: { t: TransactionWithRelations & { viewOnly?: boolean } }) {
   const amount = Number(t.amount);
   const isIn = INFLOW.has(t.type) || (t.type === "debt_payment" && !!t.toAccountId) || (t.type === "adjustment" && !!t.toAccountId);
   const isOut = OUTFLOW.has(t.type) || (t.type === "debt_payment" && !!t.fromAccountId) || (t.type === "adjustment" && !!t.fromAccountId);
@@ -36,6 +36,7 @@ export function TransactionRow({ t }: { t: TransactionWithRelations }) {
           <p className="truncate font-medium text-slate-900">{transactionTitle(t)}</p>
           {t.type === "expense" && t.dapur && <Badge tone="amber">🍳 Dapur</Badge>}
           {t.status === "draft" && <Badge tone="amber">Draf</Badge>}
+          {t.viewOnly && !(t.type === "expense" && t.dapur) && <Badge tone="blue">👀 {t.createdBy?.name ?? "Pasangan"}</Badge>}
           {t.deletedAt && <Badge tone="red">Dihapus</Badge>}
         </div>
         <p className="truncate text-xs text-slate-500">

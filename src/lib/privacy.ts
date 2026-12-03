@@ -22,7 +22,8 @@ export function privacySections(adminContact?: string | null): PrivacySection[] 
       title: "Siapa yang bisa lihat",
       points: [
         "Cuma anggota keluargamu sendiri. Keluarga lain di server yang sama tidak bisa melihat apa pun, dan ini dicek dengan tes otomatis.",
-        "Pasangan yang kamu undang cuma lihat total keuanganmu, bukan rinciannya (kecuali belanja Dapur bersama).",
+        "Pasangan yang kamu undang cuma lihat total keuanganmu, bukan rinciannya (kecuali belanja Dapur bersama). Ini mode tertutup, bawaannya.",
+        "Mode bersama (semua transaksi pribadimu kelihatan keluarga, hanya-baca) cuma bisa dinyalakan olehmu sendiri, dan bisa ditutup lagi kapan saja.",
         "Panel admin server cuma menampilkan nama keluarga, jumlah anggota, jumlah catatan, dan kapan terakhir aktif. Tanpa nominal atau isi transaksi.",
         "Jujur saja: pengelola server secara teknis bisa membuka database. Kami berjanji tidak membuka data keuanganmu kecuali kamu minta bantuan.",
       ],

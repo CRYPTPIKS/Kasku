@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/server/auth/current";
 import { LoginForm } from "./login-form";
+import { SignupForm } from "./signup-form";
 
 export const metadata: Metadata = { title: "Masuk" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ setup?: string }> }) {
-  const { setup } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ setup?: string; kode?: string }> }) {
+  const { setup, kode } = await searchParams;
+  // Tautan dari admin boleh membawa kode: /login?kode=KSD-XXXXXX (form daftar langsung terbuka).
+  const initialCode = /^KSD-?[A-Z0-9]{6}$/i.test(kode ?? "") ? kode!.toUpperCase() : "";
   if (await getCurrentSession()) redirect("/");
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
@@ -20,6 +23,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="card p-6">
           <LoginForm />
         </div>
+        <details className="card mt-4 p-6" open={Boolean(initialCode)}>
+          <summary className="cursor-pointer select-none text-sm font-medium">Punya kode daftar (KSD-)? Daftar keluarga baru</summary>
+          <div className="mt-4">
+            <SignupForm initialCode={initialCode} />
+          </div>
+        </details>
       </div>
     </main>
   );

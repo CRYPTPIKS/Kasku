@@ -38,8 +38,9 @@ async function main() {
   }
   const c = await createSignupCode(null, { label: values.label, maxUses: Number(values.uses), ttlDays: Number(values.days) });
   console.log(`✓ Kode daftar: ${c.code}`);
+  const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
   console.log(`  Untuk ${c.maxUses} keluarga, berlaku sampai ${c.expiresAt.toISOString()} (id ${c.id}).`);
-  console.log("  Peserta kirim kode ini ke bot Telegram. Kode tidak bisa ditampilkan lagi.");
+  console.log(`  Peserta kirim kode ini ke bot Telegram, atau isi di halaman Masuk dashboard${appUrl ? ` (${appUrl}/login?kode=${c.code})` : ""}. Kode tidak bisa ditampilkan lagi.`);
 }
 
 main()

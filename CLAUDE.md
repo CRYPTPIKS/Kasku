@@ -36,7 +36,8 @@ src/server/
                            category-model, notification-settings, dashboard, networth,
                            family (undangan anggota, dompet Pribadi, total pasangan),
                            dapur (total/rincian/anggaran Dapur bersama + peringatan),
-                           signup (kode daftar KSD- → keluarga BARU, admin server),
+                           signup (kode daftar KSD- → keluarga BARU lewat bot atau halaman Masuk, admin server),
+                           telegram-link (kode sambung KST-: akun web → Telegram belakangan),
                            admin (panel /admin: daftar keluarga tanpa nominal, nonaktifkan)
   telegram/                bot: bot.ts (setup), handlers.ts (registerHandlers), commands.ts,
                            multi.ts (multi-transaksi), questions.ts (tanya jawab), recurring.ts,

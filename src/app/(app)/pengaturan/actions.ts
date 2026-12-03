@@ -12,6 +12,7 @@ import { runAction, type ActionState } from "@/server/action-result";
 import { createInvite, removeMember } from "@/server/services/family";
 import { formatDateTime } from "@/lib/dates";
 import { setThemePreference } from "@/server/services/preferences";
+import { createTelegramLinkCode } from "@/server/services/telegram-link";
 
 export async function changePasswordAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const { user } = await requireUser();
@@ -94,4 +95,15 @@ export async function setThemeAction(theme: string): Promise<ActionState> {
   });
   revalidatePath("/", "layout");
   return res;
+}
+
+/** Kode sambung Telegram untuk akun yang daftar dari web (atau mau nambah akun Telegram). */
+export async function createTelegramLinkAction(): Promise<ActionState> {
+  const { ctx } = await requireUser();
+  return runAction(async () => {
+    const link = await createTelegramLinkCode(ctx);
+    const bot = process.env.TELEGRAM_BOT_USERNAME?.replace(/^@/, "").trim();
+    const where = bot ? `ke @${bot} (atau buka t.me/${bot}?start=${link.code})` : "ke bot Kasku";
+    return { ok: true, message: `Kode sambung: ${link.code}. Kirim ${where} sebelum ${formatDateTime(link.expiresAt)}. Sekali pakai.` };
+  });
 }

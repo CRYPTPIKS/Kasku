@@ -31,7 +31,8 @@ import { cmdBerulang, handleRecurringCallback, handleRecurringText } from "./rec
 import { cmdAkun, cmdDapur, cmdDompet, cmdUndang, expenseDefaults, handleWalletCallback, handleWalletText, joinWithInvite } from "./family";
 import { INVITE_CODE_RE } from "../services/family";
 import { SIGNUP_CODE_RE } from "../services/signup";
-import { cmdKodeDaftar, cmdPrivasi, joinWithSignup } from "./signup";
+import { LINK_CODE_RE } from "../services/telegram-link";
+import { cmdKodeDaftar, cmdPrivasi, joinWithSignup, linkWithCode } from "./signup";
 import { categoryVisibleWhere } from "../access";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
 
@@ -583,10 +584,17 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
       await joinWithSignup(ctx, signup[1]!);
       return;
     }
+    // Kode sambung = akun yang daftar dari web menyambungkan Telegram-nya belakangan.
+    const link = LINK_CODE_RE.exec(ctx.message?.text ?? "");
+    if (link) {
+      if (known) await ctx.reply("Akun Telegram ini sudah tersambung ke Kasku, jadi kode sambungnya nggak perlu dipakai.");
+      else await linkWithCode(ctx, link[1]!);
+      return;
+    }
     if (!known && !allowedUserIds.has(String(from.id))) {
       logger.warn("Pesan Telegram dari pengguna tidak diizinkan diabaikan", { telegramUserId: String(from.id) });
       if (ctx.message?.text?.startsWith("/start")) {
-        await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang pasangan, kirim kode undangannya (KSK-…). Kalau dapat kode daftar dari admin, kirim kodenya (KSD-…). Soal data: /privasi");
+        await ctx.reply("Maaf, bot ini bersifat privat. Kalau kamu diundang pasangan, kirim kode undangannya (KSK-…). Kalau dapat kode daftar dari admin, kirim kodenya (KSD-…). Sudah daftar lewat web? Kirim kode sambung dari Pengaturan dashboard (KST-…). Soal data: /privasi");
       }
       return;
     }

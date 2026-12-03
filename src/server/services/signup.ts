@@ -5,18 +5,21 @@
  *   `KSD-XXXXXX` lewat /kodedaftar di bot atau skrip `npm run signup:code`.
  * - Orang baru mengirim kode itu ke bot → dapat household BARU sendiri sebagai pemilik
  *   (kategori bawaan + rekening contoh), lalu tautan atur login dashboard.
+ * - Atau isi kode di halaman Masuk dashboard (`signupWithCodeWeb`): akun web dulu, Telegram
+ *   disambungkan belakangan lewat kode KST- (services/telegram-link.ts).
  * - Beda dengan kode undangan `KSK-` (services/family.ts) yang memasukkan anggota ke
  *   keluarga yang SUDAH ada. Peserta publik tidak pernah masuk household orang lain dan
  *   ID Telegram-nya tidak perlu masuk TELEGRAM_ALLOWED_USER_IDS.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { prisma } from "../db";
+import { prisma, type Tx } from "../db";
 import { AppError } from "../errors";
 import type { ServiceContext } from "../context";
 import { writeAudit } from "../audit";
-import { hashPassword } from "../auth/password";
+import { hashPassword, MIN_PASSWORD_LENGTH } from "../auth/password";
+import { isRateLimited, recordFailure } from "../auth/rate-limit";
 import { ensureSampleAccounts, seedHouseholdDefaults } from "./setup";
-import { placeholderEmail, type TelegramJoinInfo } from "./family";
+import { normalizeLoginEmail, placeholderEmail, type TelegramJoinInfo } from "./family";
 
 export const SIGNUP_TTL_DAYS_DEFAULT = 14;
 export const SIGNUP_MAX_USES_LIMIT = 50;
@@ -103,45 +106,117 @@ export async function listSignupCodes(ctx: ServiceContext) {
 // Daftar keluarga baru (dipanggil bot untuk pengguna Telegram yang belum dikenal)
 // ---------------------------------------------------------------------------
 
-/**
- * Tukar kode daftar dengan keluarga baru. Pengguna Telegram jadi pemilik household
- * baru yang kosong (tanpa data keluarga lain). Melempar AppError bila kode tidak berlaku.
- */
-export async function redeemSignupCode(code: string, tg: TelegramJoinInfo) {
+/** Kode daftar yang masih bisa dipakai, atau AppError ramah bila tidak berlaku. */
+async function findUsableSignupCode(code: string) {
   const found = await prisma.signupCode.findUnique({ where: { codeHash: sha(normalizeSignupCode(code)) } });
   if (!found || found.revokedAt || found.expiresAt < new Date() || found.usedCount >= found.maxUses) {
     throw new AppError("Kode daftar salah, sudah habis, atau kedaluwarsa. Minta kode baru ke admin ya.", "not_found");
   }
+  return found;
+}
+
+/**
+ * Bikin household BARU (kategori bawaan + rekening contoh) dengan satu pemilik.
+ * Kuota kode diklaim atomik di transaksi yang sama, jadi tidak bisa terlampaui walau
+ * dipakai bersamaan dari bot dan web.
+ */
+async function createSignupHousehold(
+  tx: Tx,
+  signupCodeId: string,
+  input: { householdName: string; email: string; name: string; passwordHash: string; source: ServiceContext["source"]; via: "telegram" | "web" },
+) {
+  const claimed = await tx.$executeRaw`
+    UPDATE "SignupCode" SET "usedCount" = "usedCount" + 1
+    WHERE "id" = ${signupCodeId} AND "revokedAt" IS NULL AND "expiresAt" > now() AND "usedCount" < "maxUses"`;
+  if (!claimed) throw new AppError("Kode daftar sudah habis dipakai.", "conflict");
+  const household = await tx.household.create({ data: { name: input.householdName, signupCodeId } });
+  await seedHouseholdDefaults(tx, household.id);
+  await ensureSampleAccounts(tx, household.id);
+  const user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash: input.passwordHash } });
+  const member = await tx.householdMember.create({ data: { householdId: household.id, userId: user.id, role: "owner" } });
+  const ctx: ServiceContext = { householdId: household.id, userId: user.id, role: "owner", source: input.source };
+  await writeAudit(tx, ctx, { entityType: "Household", entityId: household.id, action: "create", after: { via: "signup", from: input.via, signupCodeId, memberId: member.id } });
+  return { ctx, user, household };
+}
+
+/**
+ * Tukar kode daftar dengan keluarga baru lewat bot. Pengguna Telegram jadi pemilik household
+ * baru yang kosong (tanpa data keluarga lain). Melempar AppError bila kode tidak berlaku.
+ */
+export async function redeemSignupCode(code: string, tg: TelegramJoinInfo) {
+  const found = await findUsableSignupCode(code);
   if (await prisma.telegramIdentity.findUnique({ where: { telegramUserId: tg.telegramUserId } })) {
     throw new AppError("Akun Telegram ini sudah tersambung ke Kasku.", "conflict");
   }
+  // Kata sandi acak yang tidak diketahui siapa pun sampai diatur lewat tautan.
   const passwordHash = await hashPassword(randomBytes(24).toString("base64url"));
   return prisma.$transaction(
     async (tx) => {
-      // Klaim atomik: kuota kode tidak bisa terlampaui walau dipakai bersamaan.
-      const claimed = await tx.$executeRaw`
-        UPDATE "SignupCode" SET "usedCount" = "usedCount" + 1
-        WHERE "id" = ${found.id} AND "revokedAt" IS NULL AND "expiresAt" > now() AND "usedCount" < "maxUses"`;
-      if (!claimed) throw new AppError("Kode daftar sudah habis dipakai.", "conflict");
-      const household = await tx.household.create({ data: { name: householdNameFor(tg.firstName), signupCodeId: found.id } });
-      await seedHouseholdDefaults(tx, household.id);
-      await ensureSampleAccounts(tx, household.id);
-      const user = await tx.user.create({
-        data: {
-          email: placeholderEmail(tg.telegramUserId),
-          name: (tg.firstName ?? "Pemilik").slice(0, 60),
-          // Kata sandi acak yang tidak diketahui siapa pun sampai diatur lewat tautan.
-          passwordHash,
-        },
+      const name = (tg.firstName ?? "Pemilik").slice(0, 60);
+      const made = await createSignupHousehold(tx, found.id, {
+        householdName: householdNameFor(tg.firstName),
+        email: placeholderEmail(tg.telegramUserId),
+        name,
+        passwordHash,
+        source: "telegram",
+        via: "telegram",
       });
-      const member = await tx.householdMember.create({ data: { householdId: household.id, userId: user.id, role: "owner" } });
       await tx.telegramIdentity.create({
-        data: { userId: user.id, telegramUserId: tg.telegramUserId, chatId: tg.chatId, username: tg.username, firstName: tg.firstName },
+        data: { userId: made.user.id, telegramUserId: tg.telegramUserId, chatId: tg.chatId, username: tg.username, firstName: tg.firstName },
       });
-      const ctx: ServiceContext = { householdId: household.id, userId: user.id, role: "owner", source: "telegram" };
-      await writeAudit(tx, ctx, { entityType: "Household", entityId: household.id, action: "create", after: { via: "signup", signupCodeId: found.id, memberId: member.id } });
-      return { ctx, user, household };
+      return made;
     },
+    { timeout: 30_000 },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Daftar keluarga baru dari halaman Masuk (web), tanpa harus mulai dari bot
+// ---------------------------------------------------------------------------
+
+/** Batas tebak kode dari web: per IP, plus batas global biar tebakan dari banyak IP tetap ketahan. */
+export const WEB_SIGNUP_MAX_PER_IP = 5;
+export const WEB_SIGNUP_MAX_GLOBAL = 30;
+const WEB_SIGNUP_GLOBAL_KEY = "signup-web:*";
+
+export interface WebSignupInput {
+  code: string;
+  name: string;
+  email: string;
+  password: string;
+  ip?: string | null;
+}
+
+/**
+ * Daftar keluarga baru dari web pakai kode KSD-. Tetap wajib kode dari admin (tidak ada
+ * pendaftaran bebas). Telegram bisa disambungkan belakangan lewat kode KST- di Pengaturan.
+ */
+export async function signupWithCodeWeb(input: WebSignupInput) {
+  const name = input.name.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!name) throw new AppError("Isi nama kamu dulu.", "validation", { name: "Wajib diisi" });
+  const email = normalizeLoginEmail(input.email);
+  if (input.password.length < MIN_PASSWORD_LENGTH) {
+    throw new AppError(`Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`, "validation", { password: "Terlalu pendek" });
+  }
+  const ipKey = `signup-web:${input.ip || "-"}`;
+  if (isRateLimited(ipKey, WEB_SIGNUP_MAX_PER_IP) || isRateLimited(WEB_SIGNUP_GLOBAL_KEY, WEB_SIGNUP_MAX_GLOBAL)) {
+    throw new AppError("Terlalu banyak percobaan kode. Coba lagi dalam 15 menit.", "forbidden");
+  }
+  let found;
+  try {
+    found = await findUsableSignupCode(input.code);
+  } catch (err) {
+    recordFailure(ipKey);
+    recordFailure(WEB_SIGNUP_GLOBAL_KEY);
+    throw err;
+  }
+  // Cek email setelah kode sah, jadi orang tanpa kode tidak bisa ngecek email siapa yang terdaftar.
+  if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+    throw new AppError("Email itu sudah dipakai akun lain. Kalau itu kamu, langsung masuk aja.", "conflict", { email: "Sudah dipakai" });
+  }
+  const passwordHash = await hashPassword(input.password);
+  return prisma.$transaction(
+    (tx) => createSignupHousehold(tx, found.id, { householdName: householdNameFor(name), email, name, passwordHash, source: "web", via: "web" }),
     { timeout: 30_000 },
   );
 }

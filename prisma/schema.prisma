@@ -127,6 +127,7 @@ model User {
   ownedAccounts       Account[]          @relation("AccountOwner")
   budgets             Budget[]
   setupTokens         LoginSetupToken[]
+  telegramLinkCodes   TelegramLinkCode[]
 }
 
 model HouseholdMember {
@@ -215,6 +216,21 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// Kode sekali pakai untuk menyambungkan akun web (daftar dari halaman Masuk) ke Telegram.
+// Pengguna kirim "KST-XXXXXX" ke bot → TelegramIdentity dibuat untuk akun itu.
+model TelegramLinkCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model TelegramIdentity {

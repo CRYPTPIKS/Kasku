@@ -8,9 +8,9 @@ describe("catatan privasi", () => {
     expect(JSON.stringify(privacySections(null))).toContain("admin yang memberimu kode daftar");
   });
 
-  it("jujur soal akses pengelola server & tanpa AI cloud", () => {
+  it("tanpa AI cloud & tanpa janji akses pengelola server", () => {
     const all = privacySections().flatMap((s) => s.points).join(" ");
-    expect(all).toContain("secara teknis bisa membuka database");
+    expect(all).not.toContain("secara teknis bisa membuka database");
     expect(all).toContain("Tidak memakai AI cloud");
   });
 });

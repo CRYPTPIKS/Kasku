@@ -22,7 +22,10 @@ import { createAsset, getAssetDetail, getPortfolio, recordInvestmentTransaction 
 import { netWorth } from "@/server/services/networth";
 import { createRecurringRule, deleteRecurringRule, listRecurringRules } from "@/server/services/recurring";
 import { periodTotals } from "@/server/services/reports";
-import { createSignupCode, listSignupCodes, redeemSignupCode, revokeSignupCode } from "@/server/services/signup";
+import { createSignupCode, listSignupCodes, redeemSignupCode, revokeSignupCode, signupWithCodeWeb, WEB_SIGNUP_MAX_PER_IP } from "@/server/services/signup";
+import { createTelegramLinkCode } from "@/server/services/telegram-link";
+import { clearFailures } from "@/server/auth/rate-limit";
+import { login } from "@/server/auth/login";
 import { createTransaction, deleteTransaction, getTransaction, listTransactions, restoreTransaction, updateTransaction, toInput } from "@/server/services/transactions";
 import { getReceiptForViewer, ingestReceipt, listReceipts } from "@/server/receipts/service";
 import { deliverPendingNotifications, generateReminders } from "@/server/notifications/reminders";
@@ -182,6 +185,129 @@ describe("daftar keluarga baru pakai kode KSD-", () => {
     expect(parseSignupArgs("")).toEqual({ maxUses: 1, label: null });
     expect(parseSignupArgs("5 Teman kantor")).toEqual({ maxUses: 5, label: "Teman kantor" });
     expect(parseSignupArgs("Uji coba")).toEqual({ maxUses: 1, label: "Uji coba" });
+  });
+});
+
+let ipSeq = 0;
+/** IP unik per percobaan biar batas tebak per-IP tidak saling ganggu antar tes. */
+const freshIp = () => `10.9.0.${++ipSeq}`;
+
+/** Citra daftar dari halaman Masuk (web) pakai kode KSD-, tanpa Telegram. */
+async function citraSignsUpWeb(ip = freshIp()) {
+  const code = await createSignupCode(a.ctx, { label: "Web" });
+  const made = await signupWithCodeWeb({ code: code.code, name: "Citra", email: "citra@contoh.id", password: "rahasia-citra-123", ip });
+  return { ...made, code };
+}
+
+describe("daftar keluarga baru dari halaman Masuk (web)", () => {
+  beforeEach(() => clearFailures("signup-web:*"));
+
+  it("kode sah → keluarga BARU sendiri sebagai pemilik, langsung bisa login web", async () => {
+    const c = await citraSignsUpWeb();
+    expect(c.ctx.householdId).not.toBe(a.household.id);
+    expect(c.ctx.role).toBe("owner");
+    expect(c.household.name).toBe("Keuangan Citra");
+    expect(c.household.signupCodeId).toBe(c.code.id);
+    expect((await listCategories(c.ctx)).length).toBeGreaterThan(5);
+    expect(await prisma.telegramIdentity.count({ where: { userId: c.user.id } })).toBe(0);
+    expect((await listMembers(a.ctx))).toHaveLength(1);
+    const session = await login({ email: "CITRA@contoh.id", password: "rahasia-citra-123", ip: freshIp() });
+    expect(session.token).toBeTruthy();
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: c.user.id } })).isPlatformAdmin).toBe(false);
+  });
+
+  it("keluarga dari web tidak melihat data keluarga A", async () => {
+    const s = await seedFamilyA();
+    const c = await citraSignsUpWeb();
+    expect((await listAccounts(c.ctx)).map((x) => x.name)).not.toContain(s.rahasia.name);
+    expect((await listTransactions(c.ctx, {})).items).toHaveLength(0);
+    await expect(getTransaction(c.ctx, s.tx.id)).rejects.toThrow();
+  });
+
+  it("kode salah/habis ditolak dan tidak bikin apa pun; email bentrok baru dicek setelah kode sah", async () => {
+    const households = await prisma.household.count();
+    await expect(signupWithCodeWeb({ code: "KSD-AAAAAA", name: "X", email: "x@contoh.id", password: "rahasia-xxx-123", ip: freshIp() })).rejects.toThrow("Kode daftar salah");
+    const c = await citraSignsUpWeb();
+    // Kode sekali pakai sudah habis.
+    await expect(signupWithCodeWeb({ code: c.code.code, name: "Y", email: "y@contoh.id", password: "rahasia-yyy-123", ip: freshIp() })).rejects.toThrow(/salah|habis/);
+    // Orang tanpa kode sah tidak bisa ngecek email terdaftar.
+    await expect(signupWithCodeWeb({ code: "KSD-BBBBBB", name: "Z", email: "citra@contoh.id", password: "rahasia-zzz-123", ip: freshIp() })).rejects.toThrow("Kode daftar salah");
+    const other = await createSignupCode(a.ctx);
+    await expect(signupWithCodeWeb({ code: other.code, name: "Z", email: "citra@contoh.id", password: "rahasia-zzz-123", ip: freshIp() })).rejects.toThrow("sudah dipakai");
+    expect((await listSignupCodes(a.ctx)).find((x) => x.id === other.id)).toMatchObject({ usedCount: 0, active: true });
+    expect(await prisma.household.count()).toBe(households + 1);
+  });
+
+  it("validasi isian: nama, email, kata sandi", async () => {
+    const code = await createSignupCode(a.ctx);
+    const base = { code: code.code, name: "Dodi", email: "dodi@contoh.id", password: "rahasia-dodi-123", ip: freshIp() };
+    await expect(signupWithCodeWeb({ ...base, name: "  " })).rejects.toThrow("Isi nama");
+    await expect(signupWithCodeWeb({ ...base, email: "tg-1@anggota.kasku" })).rejects.toThrow("Email belum valid");
+    await expect(signupWithCodeWeb({ ...base, password: "pendek" })).rejects.toThrow("minimal");
+  });
+
+  it("tebak kode dibatasi per IP, kode sah pun ditolak saat terkunci", async () => {
+    const ip = freshIp();
+    for (let i = 0; i < WEB_SIGNUP_MAX_PER_IP; i++) {
+      await expect(signupWithCodeWeb({ code: `KSD-AAAAA${i + 2}`, name: "T", email: "t@contoh.id", password: "rahasia-ttt-123", ip })).rejects.toThrow("Kode daftar salah");
+    }
+    const code = await createSignupCode(a.ctx);
+    await expect(signupWithCodeWeb({ code: code.code, name: "T", email: "t@contoh.id", password: "rahasia-ttt-123", ip })).rejects.toThrow("Terlalu banyak percobaan");
+    // IP lain tidak ikut terkunci.
+    await expect(signupWithCodeWeb({ code: code.code, name: "T", email: "t@contoh.id", password: "rahasia-ttt-123", ip: freshIp() })).resolves.toBeTruthy();
+  });
+
+  it("tebakan dari banyak IP kena batas global", async () => {
+    for (let i = 0; i < 30; i++) {
+      await signupWithCodeWeb({ code: "KSD-CCCCCC", name: "T", email: "t@contoh.id", password: "rahasia-ttt-123", ip: freshIp() }).catch(() => undefined);
+    }
+    await expect(signupWithCodeWeb({ code: "KSD-CCCCCC", name: "T", email: "t@contoh.id", password: "rahasia-ttt-123", ip: freshIp() })).rejects.toThrow("Terlalu banyak percobaan");
+  });
+
+  it("Telegram disambung belakangan pakai kode KST- → masuk keluarga yang sama, bukan Rafa", async () => {
+    const c = await citraSignsUpWeb();
+    const link = await createTelegramLinkCode(c.ctx);
+    expect(link.code).toMatch(/^KST-[A-Z0-9]{6}$/);
+    const CITRA_TG = { id: 666666, first_name: "Citra" };
+    await t.send(`/start ${link.code}`, CITRA_TG);
+    expect(t.lastText()).toContain("sudah tersambung ke akun <b>Citra</b>");
+    const identity = await prisma.telegramIdentity.findUniqueOrThrow({ where: { telegramUserId: BigInt(CITRA_TG.id) } });
+    expect(identity.userId).toBe(c.user.id);
+    await t.send("makan siang 30rb", CITRA_TG);
+    const tx = await prisma.transaction.findFirstOrThrow({ where: { amount: 30_000 } });
+    expect(tx.householdId).toBe(c.ctx.householdId);
+    expect(await prisma.transaction.count({ where: { householdId: a.household.id } })).toBe(0);
+    // Kode sekali pakai: orang lain tidak bisa pakai lagi.
+    await t.send(link.code, { id: 666667, first_name: "Asing" });
+    expect(t.lastText()).toContain("Kode sambung salah");
+    expect(await prisma.telegramIdentity.count({ where: { telegramUserId: 666667n } })).toBe(0);
+  });
+
+  it("kode sambung kedaluwarsa atau keluarga dinonaktifkan ditolak; kode baru membatalkan yang lama", async () => {
+    const c = await citraSignsUpWeb();
+    const old = await createTelegramLinkCode(c.ctx);
+    const fresh = await createTelegramLinkCode(c.ctx);
+    await t.send(old.code, { id: 666668, first_name: "Citra" });
+    expect(t.lastText()).toContain("Kode sambung salah");
+    await prisma.telegramLinkCode.updateMany({ where: { userId: c.user.id, usedAt: null }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await t.send(fresh.code, { id: 666669, first_name: "Citra" });
+    expect(t.lastText()).toContain("kedaluwarsa");
+    const again = await createTelegramLinkCode(c.ctx);
+    await prisma.household.update({ where: { id: c.ctx.householdId }, data: { disabledAt: new Date() } });
+    await t.send(again.code, { id: 666670, first_name: "Citra" });
+    expect(t.lastText()).toContain("dinonaktifkan");
+    expect(await prisma.telegramIdentity.count({ where: { userId: c.user.id } })).toBe(0);
+  });
+
+  it("Telegram yang sudah tersambung tidak bisa diambil alih pakai kode sambung", async () => {
+    await t.send("/saldo"); // Rafa tertaut lewat whitelist
+    const c = await citraSignsUpWeb();
+    const link = await createTelegramLinkCode(c.ctx);
+    await t.send(link.code);
+    expect(t.lastText()).toContain("sudah tersambung");
+    const rafa = await prisma.telegramIdentity.findUniqueOrThrow({ where: { telegramUserId: BigInt(RAFA_TG) } });
+    expect(rafa.userId).toBe(a.user.id);
+    expect(await prisma.telegramLinkCode.count({ where: { userId: c.user.id, usedAt: { not: null } } })).toBe(0);
   });
 });
 

@@ -56,6 +56,15 @@ export function isPlaceholderEmail(email: string) {
   return email.endsWith(`@${PLACEHOLDER_EMAIL_DOMAIN}`);
 }
 
+/** Email login dashboard: huruf kecil, format wajar, bukan email sementara bot. */
+export function normalizeLoginEmail(raw: string) {
+  const email = raw.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200 || isPlaceholderEmail(email)) {
+    throw new AppError("Email belum valid.", "validation", { email: "Email belum valid" });
+  }
+  return email;
+}
+
 // ---------------------------------------------------------------------------
 // Undangan & anggota (khusus pemilik)
 // ---------------------------------------------------------------------------
@@ -211,10 +220,7 @@ export async function checkSetupToken(token: string) {
 export async function completeAccountSetup(input: { token: string; email: string; password: string }) {
   const row = input.token ? await findSetupToken(input.token) : null;
   if (!row) throw new AppError("Tautan sudah kedaluwarsa atau sudah dipakai. Kirim /akun ke bot untuk minta tautan baru.", "not_found");
-  const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith(`@${PLACEHOLDER_EMAIL_DOMAIN}`)) {
-    throw new AppError("Email belum valid.", "validation", { email: "Email belum valid" });
-  }
+  const email = normalizeLoginEmail(input.email);
   if (input.password.length < MIN_PASSWORD_LENGTH) {
     throw new AppError(`Kata sandi minimal ${MIN_PASSWORD_LENGTH} karakter.`, "validation", { password: "Terlalu pendek" });
   }

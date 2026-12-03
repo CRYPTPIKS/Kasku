@@ -7,7 +7,7 @@ import { PasswordForm } from "@/components/settings/password-form";
 import { ActionForm } from "@/components/ui/action-form";
 import { categoryModelStatus } from "@/server/services/category-model";
 import { getNotificationSettings } from "@/server/services/notification-settings";
-import { createInviteAction, removeMemberAction, retrainCategoryModelAction, setSmartCategoryAction, updateNotificationSettingsAction } from "./actions";
+import { createInviteAction, createTelegramLinkAction, removeMemberAction, retrainCategoryModelAction, setSmartCategoryAction, updateNotificationSettingsAction } from "./actions";
 import { isOwner } from "@/server/access";
 import { activeInvite, listMembers } from "@/server/services/family";
 import { Badge, Card, CardHeader, PageHeader } from "@/components/ui/card";
@@ -16,7 +16,8 @@ import { parseThemePreference } from "@/lib/theme";
 
 export const metadata: Metadata = { title: "Pengaturan" };
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ baru?: string }> }) {
+  const { baru } = await searchParams;
   const { user, ctx } = await requireUser();
   const telegramReady = isTelegramConfigured();
   const owner = isOwner(ctx);
@@ -33,6 +34,12 @@ export default async function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title="Pengaturan" />
+      {baru && (
+        <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">
+          Ruang keuangan <b>{household.name}</b> sudah jadi. 🎉 Datamu terpisah dari keluarga lain. Biar bisa catat dari Telegram, sambungkan botnya di bagian
+          Bot Telegram di bawah.
+        </p>
+      )}
       <Card>
         <CardHeader title="Profil" />
         <dl className="grid gap-3 p-4 text-sm sm:grid-cols-2 sm:p-5">
@@ -238,6 +245,7 @@ export default async function SettingsPage() {
         </div>
       </Card>
       )}
+      <div id="telegram" className="scroll-mt-20">
       <Card>
         <CardHeader title="Bot Telegram" />
         <div className="space-y-3 p-4 text-sm text-slate-600 sm:p-5">
@@ -260,10 +268,18 @@ export default async function SettingsPage() {
               ))}
             </ul>
           ) : (
-            telegramReady && <p>Kirim /start ke bot dari akun Telegram yang diizinkan untuk menghubungkannya.</p>
+            telegramReady && <p>Belum ada akun Telegram yang tersambung ke akun ini.</p>
+          )}
+          {telegramReady && (
+            <ActionForm action={createTelegramLinkAction} submitLabel="Bikin kode sambung Telegram" pendingLabel="Membuat…" submitVariant={telegramIds.length ? "secondary" : "primary"} submitSize="sm" className="space-y-2">
+              <p className="text-xs text-slate-500">
+                Kode sekali pakai (KST-…), berlaku 30 menit. Kirim kodenya ke bot Kasku dari Telegram kamu, nanti akun Telegram itu tersambung ke akun ini.
+              </p>
+            </ActionForm>
           )}
         </div>
       </Card>
+      </div>
     </div>
   );
 }

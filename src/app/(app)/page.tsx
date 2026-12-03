@@ -193,6 +193,17 @@ export default async function DashboardPage() {
                   )}
                 </div>
               ))}
+              {d.family.householdTotal !== null && (
+                <div className="mt-2 flex justify-between gap-2 border-t border-slate-100 pt-3">
+                  <dt className="font-medium text-slate-800">
+                    Total keluarga
+                    <span className="block text-xs font-normal text-slate-500">Saldo semua anggota, tanpa rekening usaha</span>
+                  </dt>
+                  <dd className="font-semibold">
+                    <Money value={d.family.householdTotal} />
+                  </dd>
+                </div>
+              )}
             </dl>
           </Card>
         )}

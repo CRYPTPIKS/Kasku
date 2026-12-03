@@ -331,6 +331,7 @@ describe("isolasi data antar keluarga", () => {
     expect(seenByA).not.toContain("belanja Budi");
     expect(await exportTransactionsCsv(b.ctx, {})).not.toContain("belanja Rafa");
     expect((await familySummary(b.ctx)).partners).toEqual([]);
+    expect((await familySummary(b.ctx)).householdTotal).toBeNull();
     expect((await familyVisibility(b.ctx)).members.map((m) => m.name)).toEqual(["Budi"]);
     // Ganti mode keluarga B tidak menyentuh anggota keluarga A.
     await setMyVisibility(b.ctx, "private");

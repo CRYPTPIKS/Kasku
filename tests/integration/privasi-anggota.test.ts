@@ -191,6 +191,34 @@ describe("mode privasi anggota", () => {
   });
 });
 
+describe("total saldo satu keluarga", () => {
+  it("cuma satu anggota: tidak ada baris total keluarga (saldo sendiri = total)", async () => {
+    expect((await familySummary(h.ctx)).householdTotal).toBeNull();
+    await t.send("/saldo");
+    expect(t.lastText()).not.toContain("Total keluarga");
+  });
+
+  it("saldo Rafa + istri, sama dari dua sisi, transfer antar anggota tidak mengubah total, usaha tidak ikut", async () => {
+    const istri = await istriJoins();
+    const usaha = await createBusiness(h.ctx, { name: "Gas" });
+    await createAccount(h.ctx, { name: "BRI Usaha", kind: "bank", initialBalance: 5_000_000, businessId: usaha.id });
+    // Rafa: Tunai 1jt + BCA 10jt + GoPay 0 = 11jt.
+    expect((await familySummary(h.ctx)).householdTotal).toBe(11_000_000);
+    await createTransaction(h.ctx, { type: "transfer", amount: 500_000, occurredAt: now(), fromAccountId: h.bca.id, toAccountId: istri.pribadi.id, description: "uang jajan" });
+    expect((await familySummary(h.ctx)).householdTotal).toBe(11_000_000);
+    await createTransaction(istri.ctx, { type: "expense", amount: 120_000, occurredAt: now(), fromAccountId: istri.pribadi.id, description: "skincare" });
+    const fromRafa = await familySummary(h.ctx);
+    const fromIstri = await familySummary(istri.ctx);
+    expect(fromRafa.householdTotal).toBe(10_880_000);
+    expect(fromIstri.householdTotal).toBe(10_880_000);
+    // Mode tertutup: istri tetap cuma dapat total, tanpa rincian rekening Rafa.
+    expect(fromIstri.partners[0]?.accounts).toBeNull();
+    await t.send("/dompet");
+    expect(t.lastText()).toContain("Total keluarga");
+    expect(t.lastText()).toContain("10.880.000");
+  });
+});
+
 describe("kode daftar tanpa batas waktu & dicabut = dihapus", () => {
   it("kode tanpa batas waktu tetap wajib batas pakai", async () => {
     const c = await createSignupCode(h.ctx, { label: "Komunitas", maxUses: 2, noExpiry: true });

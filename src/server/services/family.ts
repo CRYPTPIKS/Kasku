@@ -22,7 +22,7 @@ import { canSeeAccount, isOwner, requireOwner } from "../access";
 import { writeAudit } from "../audit";
 import { hashPassword, MIN_PASSWORD_LENGTH } from "../auth/password";
 import { env } from "../env";
-import { accountMovements, ensureAccountTypes, listAccounts } from "./accounts";
+import { accountMovements, ensureAccountTypes, listAccounts, summarizeBalances } from "./accounts";
 import { loadLines } from "./reports";
 import { createTransaction } from "./transactions";
 
@@ -253,6 +253,12 @@ export interface FamilySummary {
    * `accounts` (rincian saldo per rekening) cuma diisi kalau anggota itu memilih mode bersama.
    */
   partners: { userId: string; name: string; visibility: MemberVisibility; balance: number; monthExpense: number; accounts: { name: string; balance: number }[] | null }[];
+  /**
+   * Total saldo satu keluarga = total bersih sendiri + total tiap anggota lain (tanpa rekening
+   * usaha & arsip, tiap rekening dihitung sekali). Cuma gabungan angka yang memang sudah
+   * kelihatan, jadi aman di mode tertutup. null kalau anggotanya cuma satu (saldo sendiri = total).
+   */
+  householdTotal: number | null;
 }
 
 /** Rekening pribadi milik seorang anggota (tanpa dompet bersama & rekening usaha). */
@@ -272,7 +278,7 @@ export async function familySummary(ctx: ServiceContext, now = new Date()): Prom
     include: { user: { select: { name: true } } },
     orderBy: { createdAt: "asc" },
   });
-  if (ctx.userId === null || others.length === 0) return { wallets, partners: [] };
+  if (ctx.userId === null || others.length === 0) return { wallets, partners: [], householdTotal: null };
   const month = currentMonthRange(now);
   const partners: FamilySummary["partners"] = [];
   for (const m of others) {
@@ -290,7 +296,11 @@ export async function familySummary(ctx: ServiceContext, now = new Date()): Prom
     const accounts = m.visibility === "transparent" ? rows.map((a) => ({ name: a.name, balance: Math.round(balanceOf(a)) })) : null;
     partners.push({ userId: m.userId, name: m.user.name, visibility: m.visibility, balance: Math.round(balance), monthExpense: Math.round(monthExpense), accounts });
   }
-  return { wallets, partners };
+  // Saldo sendiri: rekening yang kelihatan olehku (termasuk dompet bersama), tanpa usaha. Rekening
+  // anggota lain di atas tidak pernah termasuk rekening yang kelihatan olehku, jadi tidak dobel.
+  const own = summarizeBalances(accounts).net;
+  const householdTotal = Math.round(own + partners.reduce((s, p) => s + p.balance, 0));
+  return { wallets, partners, householdTotal };
 }
 
 /** Dompet milik anggota lain yang bisa jadi tujuan transfer (mis. Pribadi Istri). */

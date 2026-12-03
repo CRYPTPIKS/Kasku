@@ -179,6 +179,9 @@ export async function familyLines(svc: ServiceContext): Promise<string[]> {
       out.push(`• ${esc(p.name)} <i>(${mode})</i>: saldo ${esc(formatRupiah(p.balance))}, keluar bulan ini ${esc(formatRupiah(p.monthExpense))}`);
       for (const a of p.accounts ?? []) out.push(`   ◦ ${esc(a.name)}: ${esc(formatRupiah(a.balance))}`);
     }
+    if (f.householdTotal !== null) {
+      out.push("", `👨‍👩‍👧 <b>Total keluarga</b>: <b>${esc(formatRupiah(f.householdTotal))}</b> <i>(saldo semua anggota, tanpa rekening usaha)</i>`);
+    }
   }
   return out;
 }

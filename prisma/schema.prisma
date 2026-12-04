@@ -390,7 +390,7 @@ model Account {
   @@index([ownerUserId])
 }
 
-// Unit usaha (mis. "Usaha Gas", "Konten & Kerja"). Transaksi di rekening atau
+// Unit usaha (mis. "Usaha Toko", "Freelance"). Transaksi di rekening atau
 // kategori usaha dipisah dari laporan pribadi; yang masuk ke laporan pribadi
 // hanya uang yang berpindah antara usaha dan rekening pribadi.
 model Business {

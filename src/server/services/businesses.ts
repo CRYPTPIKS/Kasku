@@ -67,7 +67,7 @@ export async function deleteBusiness(ctx: ServiceContext, id: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Siapkan usaha contoh (Usaha Gas & Konten & Kerja)
+// Siapkan usaha contoh (Usaha Toko & Freelance) — contoh netral buat pengguna umum
 // ---------------------------------------------------------------------------
 
 interface TemplateCategory {
@@ -79,24 +79,46 @@ interface TemplateCategory {
 
 export const BUSINESS_TEMPLATES: { name: string; icon: string; categories: TemplateCategory[] }[] = [
   {
-    name: "Usaha Gas",
-    icon: "🔥",
+    name: "Usaha Toko",
+    icon: "🏪",
     categories: [
-      { name: "Tebus Gas", kind: "expense", icon: "🛢️", keywords: ["beli gas", "tebus gas", "tebus", "gas lpg", "lpg", "elpiji", "brimola"] },
-      { name: "Penjualan Gas", kind: "income", icon: "💵", keywords: ["setor tunai", "setoran", "setor", "jualan gas", "penjualan gas", "jual gas"] },
+      {
+        name: "Penjualan Barang",
+        kind: "income",
+        icon: "💵",
+        keywords: ["jualan", "penjualan", "omzet", "hasil jualan", "laku", "setor tunai", "setoran", "setor"],
+      },
+      {
+        name: "Pembelian Stok",
+        kind: "expense",
+        icon: "📦",
+        keywords: ["stok", "beli stok", "restock", "kulakan", "grosir", "belanja barang", "modal barang", "supplier"],
+      },
+      {
+        name: "Ongkos Kirim",
+        kind: "expense",
+        icon: "🚚",
+        keywords: ["ongkir", "ongkos kirim", "kurir", "ekspedisi", "jne", "j&t", "sicepat", "anteraja", "gosend", "grabexpress"],
+      },
     ],
   },
   {
-    name: "Konten & Kerja",
-    icon: "🎬",
+    name: "Freelance",
+    icon: "🧑‍💻",
     categories: [
+      { name: "Proyek Klien", kind: "income", icon: "💼", keywords: ["klien", "proyek", "project", "fee", "invoice", "freelance", "honor", "termin"] },
       {
         name: "Langganan & Software",
         kind: "expense",
         icon: "💻",
-        keywords: ["capcut", "claude", "anthropic", "chatgpt", "openai", "canva", "transkrip", "langganan", "subscription", "google one", "icloud"],
+        keywords: ["langganan", "subscription", "software", "aplikasi", "canva", "capcut", "chatgpt", "adobe", "notion", "domain", "hosting", "google one", "icloud"],
       },
-      { name: "Usaha & Freelance", kind: "income", icon: "🧑‍💻", keywords: ["adsense", "tiktok", "youtube", "klien", "fee", "endorse"] },
+      {
+        name: "Peralatan",
+        kind: "expense",
+        icon: "🛠️",
+        keywords: ["peralatan", "alat kerja", "laptop", "kamera", "mic", "mikrofon", "tripod", "keyboard", "mouse", "monitor", "harddisk"],
+      },
     ],
   },
 ];

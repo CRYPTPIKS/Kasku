@@ -21,7 +21,7 @@ beforeEach(async () => {
   h = await setupHousehold();
   await prisma.account.update({ where: { id: h.bca.id }, data: { accountNumberLast4: "7890" } });
   await setupBusinessTemplates(h.ctx);
-  const gas = await prisma.business.findFirstOrThrow({ where: { name: "Usaha Gas" } });
+  const gas = await prisma.business.findFirstOrThrow({ where: { name: "Usaha Toko" } });
   bri = await createAccount(h.ctx, { name: "BRI", kind: "bank", initialBalance: 0, aliases: "bri", businessId: gas.id });
   dana = await createAccount(h.ctx, { name: "DANA", kind: "ewallet", initialBalance: 0, aliases: "dana" });
   t.reset();
@@ -51,7 +51,7 @@ describe("impor mutasi", () => {
     const b = await createImportBatch(h.ctx, both());
     const { rows } = (await getImportBatch(h.ctx, b.id)).data;
     const briva = rows.find((r) => r.merchant?.startsWith("BRIMOLA"))!;
-    const tebus = await prisma.category.findFirstOrThrow({ where: { name: "Tebus Gas" } });
+    const tebus = await prisma.category.findFirstOrThrow({ where: { name: "Pembelian Stok" } });
     const res = await commitImportBatch(h.ctx, b.id, new Map([[briva.i, { include: true, categoryId: tebus.id }]]));
     expect(res).toEqual({ created: 11, skipped: 0, errors: [] });
     // BCA: 10jt − 25rb − 50rb − 2,2jt − 2,5rb − 500rb + 1jt = 8.222.500 (sama dengan saldo akhir di PDF).

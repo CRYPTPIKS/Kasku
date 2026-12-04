@@ -71,7 +71,7 @@ function rootOf(catById: Map<string, Cat>, id: string): Cat | undefined {
   return c;
 }
 
-/** Pengeluaran pribadi per kategori induk; baris usaha (mis. "Modal Usaha Gas") jadi baris sendiri. */
+/** Pengeluaran pribadi per kategori induk; baris usaha (mis. "Modal Usaha Toko") jadi baris sendiri. */
 function expenseByRoot(lines: ReturnType<typeof personalLines>, catById: Map<string, Cat>) {
   const out = new Map<string, { categoryId: string | null; name: string; icon: string | null; total: number }>();
   for (const l of lines) {

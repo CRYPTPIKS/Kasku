@@ -24,7 +24,7 @@ const monthsAgo = (n: number, day = 10) => {
 
 async function setupBri() {
   await setupBusinessTemplates(h.ctx);
-  const gas = await prisma.business.findFirstOrThrow({ where: { name: "Usaha Gas" } });
+  const gas = await prisma.business.findFirstOrThrow({ where: { name: "Usaha Toko" } });
   const bri = await createAccount(h.ctx, { name: "BRI", kind: "bank", initialBalance: 3_000_000, aliases: "bri", businessId: gas.id });
   return { gas, bri };
 }
@@ -45,8 +45,8 @@ describe("saldo rekening usaha", () => {
 describe("bot: analisa", () => {
   it("analisa bulan lalu: ringkasan, kategori, transaksi terbesar, usaha, catatan", async () => {
     const { bri } = await setupBri();
-    const tebus = await prisma.category.findFirstOrThrow({ where: { name: "Tebus Gas" } });
-    const jual = await prisma.category.findFirstOrThrow({ where: { name: "Penjualan Gas" } });
+    const tebus = await prisma.category.findFirstOrThrow({ where: { name: "Pembelian Stok" } });
+    const jual = await prisma.category.findFirstOrThrow({ where: { name: "Penjualan Barang" } });
     const spend = (amount: number, n: number, day: number, categoryId: string, description: string) =>
       createTransaction(h.ctx, { type: "expense", amount, occurredAt: monthsAgo(n, day), categoryId, fromAccountId: h.bca.id, description });
     // Pembanding "biasanya": makan 100rb/bulan.
@@ -67,7 +67,7 @@ describe("bot: analisa", () => {
     expect(text).toMatch(/🔺 .*Makan &amp; Minum: Rp600\.000 \(80%\)/);
     expect(text).toContain("warteg: Rp400.000");
     expect(text).toContain("Sering: warteg 2×");
-    expect(text).toContain("Usaha Gas: masuk Rp1.400.000, keluar Rp1.000.000, laba <b>Rp400.000</b>");
+    expect(text).toContain("Usaha Toko: masuk Rp1.400.000, keluar Rp1.000.000, laba <b>Rp400.000</b>");
     expect(text).toContain("Makan &amp; Minum di atas biasanya (+500%");
     expect(text).toContain("Satu transaksi (warteg) makan 53%");
   });

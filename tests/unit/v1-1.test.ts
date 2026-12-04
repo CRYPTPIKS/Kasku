@@ -8,16 +8,16 @@ import { parseSavingsCommand } from "@/lib/parsing/savings-text";
 describe("versi & credit", () => {
   it("satu sumber versi, sama dengan package.json", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
-    expect(APP_VERSION).toBe("1.1");
+    expect(APP_VERSION).toBe("1.2");
     expect(pkg.version === APP_VERSION || pkg.version.startsWith(`${APP_VERSION}.`)).toBe(true);
-    expect(versionLabel()).toBe("v1.1");
+    expect(versionLabel()).toBe("v1.2");
   });
 
   it("tahun hak cipta ikut tahun berjalan WIB", () => {
     expect(copyrightYear(new Date("2026-12-31T16:59:00Z"))).toBe(2026);
     expect(copyrightYear(new Date("2026-12-31T17:00:00Z"))).toBe(2027); // 1 Jan 2027 00.00 WIB
     expect(copyrightLine(new Date("2027-03-01T00:00:00Z"))).toBe("© 2027 CRYPT. Hak cipta dilindungi.");
-    expect(creditShort(new Date("2026-06-01T00:00:00Z"))).toBe("© 2026 CRYPT · Kasku v1.1");
+    expect(creditShort(new Date("2026-06-01T00:00:00Z"))).toBe("© 2026 CRYPT · Kasku v1.2");
   });
 });
 

@@ -15,7 +15,11 @@ export const getCurrentSession = cache(async () => {
 /** Wajib login; arahkan ke /login bila belum. */
 export async function requireUser() {
   const session = await getCurrentSession();
-  if (!session) redirect("/login");
+  if (!session) {
+    // Masih ada cookie tapi sesinya sudah tidak berlaku (mis. 30 menit nganggur): kasih tahu di halaman Masuk.
+    const hadCookie = Boolean((await cookies()).get(SESSION_COOKIE)?.value);
+    redirect(hadCookie ? "/login?habis=1" : "/login");
+  }
   const membership = session.user.memberships[0];
   if (!membership) redirect("/login?error=no_household");
   const ctx: ServiceContext = {

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { checkSetupToken } from "@/server/services/family";
 import { SetupForm } from "./setup-form";
+import { CreditFooter } from "@/components/layout/credit-footer";
 
 export const metadata: Metadata = { title: "Atur akun" };
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export default async function SetupAccountPage({ searchParams }: { searchParams:
             </p>
           )}
         </div>
+        <CreditFooter className="mt-8" />
       </div>
     </main>
   );

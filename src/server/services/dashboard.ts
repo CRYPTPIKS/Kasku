@@ -11,13 +11,14 @@ import { listTransactions } from "./transactions";
 import { listBudgetStatus } from "./budgets";
 import { upcomingDebtDues } from "./debts";
 import { netWorth } from "./networth";
+import { savingsOverview } from "./savings";
 
 export async function getDashboard(ctx: ServiceContext, now = new Date()) {
   const month = currentMonthRange(now);
   const prev = previousMonth(month.year, month.month);
   const prevRange = monthRange(prev.year, prev.month);
 
-  const [accounts, totals, prevTotals, byCategory, recent, drafts, receipts, budgets, dues, worth, family, dapur] = await Promise.all([
+  const [accounts, totals, prevTotals, byCategory, recent, drafts, receipts, budgets, dues, worth, family, dapur, savings] = await Promise.all([
     listAccounts(ctx),
     periodTotals(ctx, month.start, month.end),
     periodTotals(ctx, prevRange.start, prevRange.end),
@@ -35,6 +36,7 @@ export async function getDashboard(ctx: ServiceContext, now = new Date()) {
     netWorth(ctx),
     familySummary(ctx, now),
     dapurSummary(ctx, { now, limit: 0 }),
+    savingsOverview(ctx, 4, now),
   ]);
 
   return {
@@ -52,6 +54,7 @@ export async function getDashboard(ctx: ServiceContext, now = new Date()) {
     worth,
     family,
     dapur,
+    savings,
     isOwner: isOwner(ctx),
   };
 }

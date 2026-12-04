@@ -140,6 +140,7 @@ Setiap catatan muncul sebagai <b>draf</b>. Tekan <b>Simpan</b> agar masuk ke sal
 /piutang — daftar piutang
 /investasi — ringkasan investasi
 /dapur — belanja Dapur bulan ini & sisa anggaran
+/tabungan — progres target tabungan; /nabung darurat 500rb, /ambil liburan 1jt, /target Liburan 10jt
 /dompet — Dapur, dompet pribadi & total pasangan
 /undang — kode undangan anggota keluarga (pemilik), mis. /undang istri transparan
 /mode — mode privasi dompetmu: tertutup atau bersama

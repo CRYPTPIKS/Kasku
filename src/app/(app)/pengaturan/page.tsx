@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { copyrightLine, versionLabel } from "@/lib/app-info";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { requireUser } from "@/server/auth/current";
 import { prisma } from "@/server/db";
@@ -388,6 +390,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </Card>
       </div>
+      <Link href="/pengaturan/tentang" className="block">
+        <Card className="flex items-center justify-between gap-3 p-4 text-sm hover:bg-slate-50 sm:p-5">
+          <span>
+            <span className="font-semibold">Tentang Kasku</span>
+            <span className="block text-slate-500">
+              Versi {versionLabel()} · {copyrightLine()}
+            </span>
+          </span>
+          <span aria-hidden>→</span>
+        </Card>
+      </Link>
     </div>
   );
 }

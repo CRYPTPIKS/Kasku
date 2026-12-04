@@ -4,6 +4,8 @@ import { countDrafts } from "@/server/services/transactions";
 import { isOwner } from "@/server/access";
 import { BottomNav, SideNav } from "@/components/layout/nav";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { CreditFooter } from "@/components/layout/credit-footer";
+import { IdleGuard } from "@/components/layout/idle-guard";
 import { logoutAction } from "../login/actions";
 
 export const dynamic = "force-dynamic";
@@ -43,11 +45,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             )}
             <ThemeToggle />
+            <form action={logoutAction}>
+              <button className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100" aria-label="Keluar dari Kasku">
+                Keluar
+              </button>
+            </form>
           </div>
         </header>
-        <main className="mx-auto max-w-6xl px-4 py-5 pb-28 sm:px-6 lg:px-8 lg:py-8 lg:pb-10">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-5 pb-28 sm:px-6 lg:px-8 lg:py-8 lg:pb-10">
+          {children}
+          <CreditFooter className="mt-10" />
+        </main>
       </div>
-      <BottomNav isOwner={isOwner(ctx)} isPlatformAdmin={user.isPlatformAdmin} />
+      <BottomNav isOwner={isOwner(ctx)} isPlatformAdmin={user.isPlatformAdmin} userName={user.name} logoutAction={logoutAction} />
+      <IdleGuard />
     </div>
   );
 }

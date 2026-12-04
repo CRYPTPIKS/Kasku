@@ -88,6 +88,8 @@ model Household {
   importedLines         ImportedLine[]
   invites               HouseholdInvite[]
   dapurBudgetPeriods    DapurBudgetPeriod[]
+  savingsGoals          SavingsGoal[]
+  savingsEntries        SavingsEntry[]
 }
 
 // Model penebak kategori hasil latihan (lihat src/lib/ml). Satu per rumah tangga,
@@ -138,6 +140,8 @@ model User {
   budgets             Budget[]
   setupTokens         LoginSetupToken[]
   telegramLinkCodes   TelegramLinkCode[]
+  savingsGoals        SavingsGoal[]      @relation("SavingsGoalOwner")
+  savingsEntries      SavingsEntry[]     @relation("SavingsEntryCreatedBy")
 }
 
 model HouseholdMember {
@@ -734,6 +738,62 @@ model BudgetPeriod {
   budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
 
   @@unique([budgetId, month])
+}
+
+// ---------------------------------------------------------------------------
+// Target tabungan (v1.1)
+// ---------------------------------------------------------------------------
+// Sama seperti Dapur: LABEL, bukan dompet. Uangnya tetap di rekening asli; setoran/ambil
+// cuma catatan progres (tidak masuk ledger & tidak mengubah saldo rekening).
+
+enum SavingsEntryKind {
+  deposit // setor / nabung
+  withdraw // ambil
+}
+
+model SavingsGoal {
+  id           String    @id @default(cuid())
+  householdId  String
+  // Pemilik target. Target pribadi cuma kelihatan ke pemiliknya; null = milik pemilik household.
+  ownerUserId  String?
+  // Target bersama: kelihatan & bisa disetor semua anggota keluarga.
+  shared       Boolean   @default(false)
+  name         String
+  icon         String?
+  targetAmount Decimal   @db.Decimal(18, 2)
+  // Tenggat opsional (00:00 WIB) untuk hitung saran setoran per bulan.
+  targetDate   DateTime? @db.Timestamptz(3)
+  // Pertama kali terkumpul >= target.
+  achievedAt   DateTime? @db.Timestamptz(3)
+  archivedAt   DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+
+  household Household      @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  owner     User?          @relation("SavingsGoalOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  entries   SavingsEntry[]
+
+  @@index([householdId, archivedAt])
+}
+
+model SavingsEntry {
+  id          String           @id @default(cuid())
+  goalId      String
+  householdId String
+  createdById String?
+  kind        SavingsEntryKind
+  // Selalu positif; arahnya dari `kind`.
+  amount      Decimal          @db.Decimal(18, 2)
+  note        String?
+  occurredAt  DateTime         @default(now()) @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+
+  goal      SavingsGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  household Household   @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdBy User?       @relation("SavingsEntryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([goalId, occurredAt])
+  @@index([householdId])
 }
 
 // ---------------------------------------------------------------------------

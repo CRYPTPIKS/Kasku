@@ -167,3 +167,15 @@ export function receiptVisibleWhere(ctx: ServiceContext): Prisma.ReceiptWhereInp
 
 /** Nama pengganti untuk rekening pribadi orang lain yang muncul di transaksi bersama. */
 export const HIDDEN_ACCOUNT_NAME = "Rekening pribadi pasangan";
+
+/**
+ * Filter target tabungan: target pribadi cuma kelihatan ke pemiliknya, target bersama
+ * (`shared`) kelihatan semua anggota. Target tanpa pemilik = milik pemilik household.
+ * Mode bersama (transparent) TIDAK membuka target pribadi pasangan.
+ */
+export function savingsGoalVisibleWhere(ctx: ServiceContext): Prisma.SavingsGoalWhereInput {
+  if (isUnrestricted(ctx)) return {};
+  const or: Prisma.SavingsGoalWhereInput[] = [{ shared: true }, { ownerUserId: ctx.userId }];
+  if (isAdmin(ctx)) or.push({ ownerUserId: null });
+  return { OR: or };
+}

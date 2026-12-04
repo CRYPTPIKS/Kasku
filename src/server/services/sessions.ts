@@ -3,6 +3,7 @@
  * akun (panel admin server). Yang ditampilkan cuma nama perangkat & waktu, tanpa token.
  */
 import { describeUserAgent } from "@/lib/user-agent";
+import { idleCutoff } from "@/lib/session-idle";
 import { prisma } from "../db";
 import { AppError, notFound } from "../errors";
 import type { ServiceContext } from "../context";
@@ -25,7 +26,7 @@ function requireUserId(ctx: ServiceContext) {
 /** Sesi aktif akun `ctx` sendiri; sesi yang sedang dipakai ditandai `isCurrent` dan ditaruh paling atas. */
 export async function listMySessions(ctx: ServiceContext, currentSessionId: string | null): Promise<SessionRow[]> {
   const userId = requireUserId(ctx);
-  const rows = await prisma.session.findMany({ where: { userId, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" }, take: 50 });
+  const rows = await prisma.session.findMany({ where: { userId, expiresAt: { gt: new Date() }, lastSeenAt: { gt: idleCutoff() } }, orderBy: { lastSeenAt: "desc" }, take: 50 });
   return rows
     .map((s) => ({ id: s.id, device: describeUserAgent(s.userAgent), createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, isCurrent: s.id === currentSessionId }))
     .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
@@ -55,7 +56,7 @@ export interface AdminSessionRow extends SessionRow {
 export async function listAllSessionsForAdmin(ctx: ServiceContext, currentSessionId: string | null, limit = 200): Promise<AdminSessionRow[]> {
   await requirePlatformAdmin(ctx);
   const rows = await prisma.session.findMany({
-    where: { expiresAt: { gt: new Date() } },
+    where: { expiresAt: { gt: new Date() }, lastSeenAt: { gt: idleCutoff() } },
     orderBy: { lastSeenAt: "desc" },
     take: limit,
     select: {

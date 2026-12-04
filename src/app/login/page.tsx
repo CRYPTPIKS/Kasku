@@ -3,11 +3,12 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/server/auth/current";
 import { LoginForm } from "./login-form";
 import { SignupForm } from "./signup-form";
+import { CreditFooter } from "@/components/layout/credit-footer";
 
 export const metadata: Metadata = { title: "Masuk" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ setup?: string; kode?: string }> }) {
-  const { setup, kode } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ setup?: string; kode?: string; habis?: string }> }) {
+  const { setup, kode, habis } = await searchParams;
   // Tautan dari admin boleh membawa kode: /login?kode=KSD-XXXXXX (form daftar langsung terbuka).
   const initialCode = /^KSD-?[A-Z0-9]{6}$/i.test(kode ?? "") ? kode!.toUpperCase() : "";
   if (await getCurrentSession()) redirect("/");
@@ -19,6 +20,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <h1 className="text-2xl font-bold">Kasku</h1>
           <p className="text-sm text-slate-500">Masuk untuk melihat keuanganmu</p>
         </div>
+        {habis && !setup && (
+          <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Sesi kamu sudah habis (30 menit nggak ada aktivitas). Masuk lagi ya.</p>
+        )}
         {setup && <p className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">Akun siap. Silakan masuk dengan email & kata sandi barumu.</p>}
         <div className="card p-6">
           <LoginForm />
@@ -29,6 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <SignupForm initialCode={initialCode} />
           </div>
         </details>
+        <CreditFooter className="mt-8" />
       </div>
     </main>
   );

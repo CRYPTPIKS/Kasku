@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../db";
 import { env } from "../env";
+import { isSessionIdle, shouldTouchSession } from "@/lib/session-idle";
 
 export const SESSION_COOKIE = "kasku_session";
 
@@ -46,16 +47,19 @@ export async function validateSessionToken(token: string | undefined | null) {
     },
   });
   if (!session) return null;
-  if (session.expiresAt < new Date() || !session.user.isActive) {
+  const now = new Date();
+  // Habis kalau lewat masa berlaku, akun nonaktif, atau nganggur > 30 menit (idle timeout).
+  if (session.expiresAt < now || !session.user.isActive || isSessionIdle(session.lastSeenAt, now)) {
     await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
     return null;
   }
   if (!session.verified) return null;
   // Keluarga yang dinonaktifkan admin server: sesi dianggap tidak ada (data tetap utuh).
   if (session.user.memberships[0]?.household.disabledAt) return null;
-  // Perbarui lastSeenAt paling sering tiap 5 menit.
-  if (Date.now() - session.lastSeenAt.getTime() > 5 * 60 * 1000) {
-    await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }).catch(() => undefined);
+  // Aktivitas memperpanjang sesi: lastSeenAt diperbarui paling sering tiap 1 menit.
+  if (shouldTouchSession(session.lastSeenAt, now)) {
+    await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: now } }).catch(() => undefined);
+    session.lastSeenAt = now;
   }
   return session;
 }

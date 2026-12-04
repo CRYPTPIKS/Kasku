@@ -34,6 +34,7 @@ import { parseSignupArgs } from "@/server/telegram/signup";
 import { familyVisibility, myVisibility, setMyVisibility } from "@/server/services/sharing";
 import { listAllSessionsForAdmin, listMySessions, revokeMySession } from "@/server/services/sessions";
 import { createSession } from "@/server/auth/session";
+import { addSavingsEntry, createSavingsGoal, deleteSavingsEntry, deleteSavingsGoal, getSavingsGoal, listSavingsGoals, updateSavingsGoal } from "@/server/services/savings";
 import { currentMonthRange } from "@/lib/dates";
 import { resetDb, setupHousehold } from "./helpers";
 import { createTestBot } from "./telegram-harness";
@@ -83,7 +84,10 @@ async function seedFamilyA() {
   });
   await createBusiness(a.ctx, { name: "Usaha Rahasia" });
   const { receipt } = await ingestReceipt(a.ctx, { data: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("struk-A")]), mimeType: "image/jpeg" });
-  return { rahasia, tx, budget, debt, asset, rule, receipt };
+  // Target tabungan bersama: kelihatan semua anggota keluarga A, tapi TIDAK ke keluarga lain.
+  const goal = await createSavingsGoal(a.ctx, { name: "Liburan Rahasia", targetAmount: 30_000_000, shared: true });
+  const { entry: goalEntry } = await addSavingsEntry(a.ctx, goal.id, { kind: "deposit", amount: 4_400_000 });
+  return { rahasia, tx, budget, debt, asset, rule, receipt, goal, goalEntry };
 }
 
 describe("daftar keluarga baru pakai kode KSD-", () => {
@@ -364,6 +368,7 @@ describe("isolasi data antar keluarga", () => {
     expect((await dapurSummary(b.ctx)).spent).toBe(0);
     expect((await familySummary(b.ctx)).partners).toHaveLength(0);
     expect((await listMembers(b.ctx)).map((m) => m.userId)).toEqual([b.userId]);
+    expect(await listSavingsGoals(b.ctx, { includeArchived: true })).toHaveLength(0);
 
     const month = currentMonthRange();
     const totals = await periodTotals(b.ctx, month.start, month.end);
@@ -371,7 +376,7 @@ describe("isolasi data antar keluarga", () => {
     const nw = await netWorth(b.ctx);
     expect(JSON.stringify(nw)).not.toContain("Rahasia");
     const dash = await getDashboard(b.ctx);
-    expect(JSON.stringify(dash)).not.toMatch(/Rahasia|rahasia A|77000000|123000/);
+    expect(JSON.stringify(dash)).not.toMatch(/Rahasia|rahasia A|77000000|123000|4400000/);
 
     const csv = await exportTransactionsCsv(b.ctx, {});
     expect(csv).not.toContain("rahasia");
@@ -403,6 +408,11 @@ describe("isolasi data antar keluarga", () => {
     await expect(recordInvestmentTransaction(b.ctx, s.asset.id, { kind: "buy", occurredAt: new Date(), totalAmount: 1 })).rejects.toThrow(nope);
     await expect(deleteRecurringRule(b.ctx, s.rule.id)).rejects.toThrow(nope);
     await expect(getReceiptForViewer(b.ctx, s.receipt.id)).rejects.toThrow(nope);
+    await expect(getSavingsGoal(b.ctx, s.goal.id)).rejects.toThrow(nope);
+    await expect(addSavingsEntry(b.ctx, s.goal.id, { kind: "withdraw", amount: 1 })).rejects.toThrow(nope);
+    await expect(updateSavingsGoal(b.ctx, s.goal.id, { name: "Dibajak", targetAmount: 1 })).rejects.toThrow(nope);
+    await expect(deleteSavingsEntry(b.ctx, s.goalEntry.id)).rejects.toThrow(nope);
+    await expect(deleteSavingsGoal(b.ctx, s.goal.id)).rejects.toThrow(nope);
 
     // Semua data A masih sama.
     const tx = await getTransaction(a.ctx, s.tx.id);
@@ -413,6 +423,8 @@ describe("isolasi data antar keluarga", () => {
     expect(await prisma.budget.count({ where: { id: s.budget.id } })).toBe(1);
     expect(await prisma.debt.count({ where: { id: s.debt.id } })).toBe(1);
     expect(await prisma.recurringRule.count({ where: { id: s.rule.id } })).toBe(1);
+    const goal = await getSavingsGoal(a.ctx, s.goal.id);
+    expect(goal.goal).toMatchObject({ name: "Liburan Rahasia", saved: 4_400_000 });
   });
 
   it("keluarga B tidak bisa mencatat transaksi memakai rekening/kategori A", async () => {
@@ -443,12 +455,13 @@ describe("isolasi data antar keluarga", () => {
   it("bot: perintah peserta cuma menampilkan data keluarganya sendiri", async () => {
     await seedFamilyA();
     await budiSignsUp();
-    for (const cmd of ["/saldo", "/transaksi", "/ringkasan", "/anggaran", "/dapur", "/dompet", "berapa pengeluaran bulan ini?"]) {
+    for (const cmd of ["/saldo", "/transaksi", "/ringkasan", "/anggaran", "/dapur", "/dompet", "/tabungan", "/nabung liburan 100rb", "/ambil liburan 1rb", "berapa pengeluaran bulan ini?"]) {
       t.reset();
       await t.send(cmd, BUDI);
       const text = t.messages().map((m) => String(m.payload.text)).join("\n");
-      expect(text, cmd).not.toMatch(/Rahasia|rahasia|123\.000|77\.000\.000/);
+      expect(text, cmd).not.toMatch(/Rahasia|rahasia|123\.000|77\.000\.000|4\.400\.000/);
     }
+    expect(await prisma.savingsEntry.count({ where: { goal: { householdId: a.household.id } } })).toBe(1);
     // Perintah khusus pemilik jalan, tapi isinya kosong untuk keluarga B.
     for (const cmd of ["/hutang", "/investasi", "/berulang"]) {
       t.reset();

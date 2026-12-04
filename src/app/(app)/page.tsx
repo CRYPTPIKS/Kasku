@@ -10,6 +10,7 @@ import { Money } from "@/components/ui/money";
 import { ProgressBar } from "@/components/ui/progress";
 import { DapurCard } from "@/components/dapur/dapur-card";
 import { formatRupiah } from "@/lib/money";
+import { GoalProgress } from "@/components/savings/goal-progress";
 
 export default async function DashboardPage() {
   const { user, ctx } = await requireUser();
@@ -151,6 +152,28 @@ export default async function DashboardPage() {
                     </span>
                   </div>
                   <ProgressBar ratio={b.ratio} tone={b.level} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card>
+          <CardHeader
+            title="Target tabungan"
+            subtitle={d.savings.count ? `${formatRupiah(d.savings.saved)} dari ${formatRupiah(d.savings.target)}` : undefined}
+            action={
+              <Link href="/tabungan" className="text-sm font-medium text-brand-700">
+                {d.savings.count ? "Semua" : "Bikin"}
+              </Link>
+            }
+          />
+          {d.savings.count === 0 ? (
+            <EmptyState icon="🐷" title="Belum ada target" description="Pasang target nabung, mis. dana darurat atau liburan, lalu pantau progresnya di sini." />
+          ) : (
+            <ul className="space-y-3 px-4 py-4 sm:px-5">
+              {d.savings.items.map((g) => (
+                <li key={g.id}>
+                  <GoalProgress g={g} compact href={`/tabungan/${g.id}`} />
                 </li>
               ))}
             </ul>

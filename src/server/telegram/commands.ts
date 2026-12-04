@@ -5,6 +5,8 @@ export const BOT_COMMANDS = [
   { command: "transaksi", description: "10 transaksi terakhir" },
   { command: "anggaran", description: "Anggaran bulan ini" },
   { command: "dapur", description: "Belanja Dapur bulan ini & sisa anggaran" },
+  { command: "tabungan", description: "Progres target tabungan" },
+  { command: "nabung", description: "Catat nabung ke target, mis. /nabung darurat 500rb" },
   { command: "analisa", description: "Analisa keuangan per periode" },
   { command: "tren", description: "Tren pengeluaran per kategori" },
   { command: "berulang", description: "Daftar transaksi berulang" },

@@ -1,5 +1,6 @@
 import type { Bot, Context } from "grammy";
 import { formatRupiah } from "@/lib/money";
+import { creditShort } from "@/lib/app-info";
 import { findAmounts, parseAmount } from "@/lib/parsing/amount";
 import { merchantKey, parseTransactionText, splitTransactions, suggestCategory } from "@/lib/parsing/transaction-text";
 import { prisma } from "../db";
@@ -32,6 +33,7 @@ import { cmdAkun, cmdDapur, cmdDompet, cmdMode, cmdUndang, expenseDefaults, hand
 import { INVITE_CODE_RE } from "../services/family";
 import { SIGNUP_CODE_RE } from "../services/signup";
 import { LINK_CODE_RE } from "../services/telegram-link";
+import { cmdAmbil, cmdNabung, cmdTabungan, cmdTarget } from "./savings";
 import { cmdKodeDaftar, cmdPrivasi, joinWithSignup, linkWithCode } from "./signup";
 import { categoryVisibleWhere } from "../access";
 import { answerQuestion, cmdAnalisa, cmdRingkasan, cmdSaldo, cmdTransaksi, cmdTren, handleQuestionCallback, notUnderstoodKeyboard } from "./questions";
@@ -612,7 +614,7 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   });
 
   bot.command("start", (ctx) =>
-    reply(ctx, `Halo, ${esc(ctx.from?.first_name ?? "")}! 👋\nAku siap mencatat keuanganmu.\n\n${HELP_TEXT}`),
+    reply(ctx, `Halo, ${esc(ctx.from?.first_name ?? "")}! 👋\nAku siap mencatat keuanganmu.\n\n${HELP_TEXT}\n\n<i>${esc(creditShort())}</i>`),
   );
   bot.command(["bantuan", "help"], (ctx) => reply(ctx, HELP_TEXT));
   bot.command("saldo", cmdSaldo);
@@ -627,6 +629,10 @@ export function registerHandlers(bot: Bot<BotContext>, allowedUserIds: Set<strin
   bot.command("investasi", cmdInvestasi);
   bot.command("dompet", cmdDompet);
   bot.command("dapur", cmdDapur);
+  bot.command("tabungan", cmdTabungan);
+  bot.command("nabung", cmdNabung);
+  bot.command("ambil", cmdAmbil);
+  bot.command("target", cmdTarget);
   bot.command("undang", cmdUndang);
   bot.command("mode", cmdMode);
   bot.command("akun", cmdAkun);

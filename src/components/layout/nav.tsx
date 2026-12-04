@@ -10,6 +10,7 @@ export const NAV_ITEMS = [
   { href: "/rekening", label: "Rekening", icon: "💳" },
   { href: "/kategori", label: "Kategori", icon: "🏷️" },
   { href: "/anggaran", label: "Anggaran", icon: "🎯" },
+  { href: "/tabungan", label: "Tabungan", icon: "🐷" },
   { href: "/berulang", label: "Berulang", icon: "🔁" },
   { href: "/impor", label: "Impor mutasi", icon: "📥", ownerOnly: true },
   { href: "/hutang", label: "Hutang & Piutang", icon: "🤝", ownerOnly: true },
@@ -52,7 +53,17 @@ export function SideNav({ draftCount, isOwner = true, isPlatformAdmin = false }:
   );
 }
 
-export function BottomNav({ isOwner = true, isPlatformAdmin = false }: { isOwner?: boolean; isPlatformAdmin?: boolean }) {
+export function BottomNav({
+  isOwner = true,
+  isPlatformAdmin = false,
+  userName,
+  logoutAction,
+}: {
+  isOwner?: boolean;
+  isPlatformAdmin?: boolean;
+  userName?: string;
+  logoutAction?: () => Promise<void>;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const main = [
@@ -83,6 +94,12 @@ export function BottomNav({ isOwner = true, isPlatformAdmin = false }: { isOwner
                 </Link>
               ))}
             </div>
+            {logoutAction && (
+              <form action={logoutAction} className="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                <span className="truncate text-sm text-slate-500">{userName}</span>
+                <button className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50">Keluar</button>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -58,6 +58,10 @@ const RAW: Record<string, string[]> = {
     "capcut", "capcut pro", "claude", "anthropic", "chatgpt", "openai", "canva", "canva pro", "transkrip", "turboscribe", "otter",
     "google one", "icloud", "adobe", "lightroom", "notion", "langganan aplikasi", "subscription", "domain", "hosting", "vps",
   ],
+  // Kategori usaha contoh dari tombol "Siapkan usaha" (Usaha Toko & Freelance).
+  "Pembelian Stok": ["beli stok", "restock", "kulakan", "grosir", "belanja barang dagangan", "modal barang", "bayar supplier", "stok barang", "tambah stok"],
+  "Ongkos Kirim": ["ongkir", "ongkos kirim", "kirim paket", "jne", "j&t", "sicepat", "anteraja", "gosend", "grabexpress", "ekspedisi", "resi"],
+  Peralatan: ["peralatan kerja", "alat kerja", "beli laptop", "kamera", "mikrofon", "tripod", "keyboard", "mouse", "monitor", "harddisk", "ssd eksternal"],
   "Gym & Sport": ["gym", "fitness", "futsal", "badminton", "bulu tangkis", "sewa lapangan", "renang", "kolam renang", "yoga", "pilates", "personal trainer", "sepatu lari", "raket", "shuttlecock", "protein", "whey", "susu protein", "lari pagi"],
   Membership: ["membership gym", "iuran gym", "langganan gym", "member fitness", "perpanjang membership"],
 
@@ -68,6 +72,8 @@ const RAW: Record<string, string[]> = {
   "Hasil Investasi": ["dividen", "bunga deposito", "kupon obligasi", "imbal hasil", "bagi hasil"],
   "Hadiah & Pemberian": ["hadiah", "angpao", "kiriman", "pemberian", "uang kaget", "dikasih"],
   "Pengembalian Dana": ["refund", "cashback", "pengembalian", "reimburse", "pengembalian dana", "retur"],
+  "Penjualan Barang": ["jualan", "hasil jualan", "penjualan", "omzet", "barang laku", "setor tunai", "setoran", "transfer pembeli", "pembayaran pesanan"],
+  "Proyek Klien": ["bayaran klien", "fee proyek", "invoice", "dp proyek", "termin", "pelunasan proyek", "honor", "jasa desain", "jasa edit"],
   "Penjualan Gas": ["setor tunai", "setoran", "setor", "jualan gas", "penjualan gas", "jual gas", "hasil jual gas"],
 };
 

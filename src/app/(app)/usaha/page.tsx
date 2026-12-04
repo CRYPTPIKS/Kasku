@@ -139,7 +139,7 @@ export default async function BusinessPage() {
                   action={setupTemplatesAction}
                   label="Siapkan usaha"
                   title="Siapkan usaha otomatis?"
-                  description="Setelah ini, buka rekening BRI lalu pilih “Milik usaha: Usaha Gas”."
+                  description="Setelah ini, buka rekening yang dipakai buat usaha lalu pilih “Milik usaha: …” sesuai usahanya. Nama usaha & kategori bisa diubah kapan aja."
                   confirmLabel="Siapkan"
                   variant="primary"
                 />
@@ -171,12 +171,12 @@ export default async function BusinessPage() {
       <Card className="p-4 text-sm text-slate-600 sm:p-5">
         <h2 className="mb-2 font-semibold text-slate-800">Cara hitungnya</h2>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Transaksi di <b>rekening usaha</b> (mis. setor tunai & tebus gas di BRI) hanya muncul di sini, tidak di laporan pribadi.</li>
+          <li>Transaksi di <b>rekening usaha</b> (mis. hasil jualan & beli stok di rekening toko) hanya muncul di sini, tidak di laporan pribadi.</li>
           <li>
             Transfer <b>rekening usaha → rekening pribadi</b> = pemasukan pribadi “Penghasilan …”. Sebaliknya = pengeluaran pribadi “Modal …”.
           </li>
           <li>
-            Transaksi berkategori usaha di rekening pribadi (mis. langganan CapCut dari BCA) dijumlah per bulan; di laporan pribadi hanya muncul laba bersihnya
+            Transaksi berkategori usaha di rekening pribadi (mis. langganan software dari rekening pribadi) dijumlah per bulan; di laporan pribadi hanya muncul laba bersihnya
             sebagai satu baris.
           </li>
         </ul>

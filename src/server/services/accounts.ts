@@ -114,7 +114,7 @@ export async function getAccount(ctx: ServiceContext, id: string) {
 
 /**
  * Total saldo pribadi: aset dikurangi kewajiban (saldo kartu kredit negatif = tagihan).
- * Rekening milik usaha (mis. BRI usaha gas) tidak ikut; saldonya di `business`.
+ * Rekening milik usaha (mis. rekening BRI khusus toko) tidak ikut; saldonya di `business`.
  */
 export function summarizeBalances(accounts: AccountWithBalance[]) {
   let assets = 0;

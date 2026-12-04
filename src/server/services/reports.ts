@@ -60,7 +60,7 @@ export interface CategoryTotal {
   color: string | null;
   total: number;
   count: number;
-  /** Baris gabungan dari usaha (mis. "Penghasilan Usaha Gas"), bukan kategori asli. */
+  /** Baris gabungan dari usaha (mis. "Penghasilan Usaha Toko"), bukan kategori asli. */
   businessId?: string;
 }
 

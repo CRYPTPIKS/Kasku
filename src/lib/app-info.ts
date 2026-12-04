@@ -6,10 +6,10 @@ import { jakartaParts } from "./dates";
 
 export const APP_NAME = "Kasku";
 /** Nama versi: nomor saja (v1.1, v1.2, ...). Naikkan di sini kalau rilis baru. */
-export const APP_VERSION = "1.1";
+export const APP_VERSION = "1.2";
 export const COPYRIGHT_HOLDER = "CRYPT";
 
-/** "v1.1" */
+/** "v1.2" */
 export function versionLabel(version = APP_VERSION): string {
   return `v${version}`;
 }
@@ -24,7 +24,7 @@ export function copyrightLine(now = new Date()): string {
   return `© ${copyrightYear(now)} ${COPYRIGHT_HOLDER}. Hak cipta dilindungi.`;
 }
 
-/** Versi ringkas, mis. untuk bot: "© 2026 CRYPT · Kasku v1.1" */
+/** Versi ringkas, mis. untuk bot: "© 2026 CRYPT · Kasku v1.2" */
 export function creditShort(now = new Date()): string {
   return `© ${copyrightYear(now)} ${COPYRIGHT_HOLDER} · ${APP_NAME} ${versionLabel()}`;
 }

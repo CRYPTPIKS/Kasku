@@ -447,6 +447,19 @@ async function handleCallback(ctx: BotContext) {
         await ctx.answerCallbackQuery();
         return reply(ctx, "Kirim nominal baru, mis. <code>80rb</code>.");
       }
+      case "amtv": {
+        // Pilih nominal alternatif hasil cek silang struk.
+        const amount = Number(arg);
+        if (!Number.isFinite(amount) || amount <= 0) return ctx.answerCallbackQuery();
+        const current = await getTransaction(svc, id);
+        if (current.status !== "draft") {
+          await ctx.answerCallbackQuery({ text: "Transaksi sudah tersimpan. Pakai tombol Ubah dulu." });
+          return showTransaction(ctx, current, undefined, true);
+        }
+        const t = await patchTransaction(svc, id, { amount });
+        await ctx.answerCallbackQuery({ text: `Nominal jadi ${formatRupiah(amount)}` });
+        return showTransaction(ctx, t, undefined, true);
+      }
       case "split": {
         const t = await getTransaction(svc, id);
         await setAwaiting(ctx.state.telegramUserId, "split", id);

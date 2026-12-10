@@ -6,7 +6,7 @@ import { jakartaParts } from "./dates";
 
 export const APP_NAME = "Kasku";
 /** Nama versi: nomor saja (v1.1, v1.2, ...). Naikkan di sini kalau rilis baru. */
-export const APP_VERSION = "1.2";
+export const APP_VERSION = "1.3";
 export const COPYRIGHT_HOLDER = "CRYPT";
 
 /** "v1.2" */

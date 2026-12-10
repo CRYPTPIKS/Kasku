@@ -67,6 +67,7 @@ export class HttpReceiptProvider implements ReceiptExtractionProvider {
       paymentMethod: body.payment_method ?? null,
       items: (body.items ?? []).map((i) => ({ name: i.name, qty: i.qty ?? null, unitPrice: i.unit_price ?? null, total: i.total })),
       confidence: body.confidence ?? (body.total ? 0.8 : 0),
+      alternatives: [],
       rawText: body.text ?? null,
       rawResponse: body,
     };

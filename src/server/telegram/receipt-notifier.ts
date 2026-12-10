@@ -3,6 +3,17 @@ import { formatRupiah } from "@/lib/money";
 import { prisma } from "../db";
 import type { ReceiptNotifier } from "../receipts/service";
 import { draftKeyboard, esc, transactionSummary } from "./format";
+import type { TransactionWithRelations } from "../services/transactions";
+
+/** Tombol draf struk + baris "Pakai Rp…" untuk nominal alternatif. */
+export function receiptDraftKeyboard(t: TransactionWithRelations, alternatives: number[]) {
+  const kb = draftKeyboard(t);
+  if (!alternatives.length) return kb;
+  const rows = kb.inline_keyboard;
+  const altRow = alternatives.map((a) => ({ text: `Pakai ${formatRupiah(a)}`, callback_data: `tx:amtv:${t.id}:${Math.round(a)}` }));
+  // Taruh tepat di bawah tombol Simpan supaya kelihatan.
+  return { inline_keyboard: [rows[0] ?? [], altRow, ...rows.slice(1)] };
+}
 
 /** Kirim hasil pembacaan struk ke chat Telegram asal foto. */
 export function telegramReceiptNotifier(api: Api): ReceiptNotifier {
@@ -19,11 +30,17 @@ export function telegramReceiptNotifier(api: Api): ReceiptNotifier {
       if (extras.length) lines.push(`Termasuk ${esc(extras.join(", "))}`);
       if (e.paymentMethod) lines.push(`Metode bayar: ${esc(e.paymentMethod)}`);
       if (e.items.length) lines.push(`${e.items.length} item terbaca`);
-      if (e.confidence < 0.5) lines.push("⚠️ Total kurang yakin, mohon dicek.");
+      // Nominal lain yang tidak cocok saat cek silang (mis. 0 terbaca 8) → tombol pilihan cepat.
+      const alternatives = e.alternatives.filter((a) => a > 0 && a !== Number(t.amount)).slice(0, 3);
+      if (alternatives.length) {
+        lines.push("⚠️ Ada nominal lain di struk yang nggak cocok. Cocokkan totalnya, kalau beda pilih tombol <b>Pakai …</b> atau Ubah nominal.");
+      } else if (e.confidence < 0.6) {
+        lines.push("⚠️ Totalnya kurang yakin, cocokkan dulu sama struk ya.");
+      }
       const missingAccount = !t.fromAccountId ? "\n\n<b>Pilih rekening</b> lewat tombol Ubah rekening sebelum Simpan." : "";
       await api.sendMessage(Number(receipt.telegramChatId), `${lines.join("\n")}\n\n${transactionSummary(t)}${missingAccount}`, {
         parse_mode: "HTML",
-        reply_markup: draftKeyboard(t),
+        reply_markup: receiptDraftKeyboard(t, alternatives),
         ...(receipt.telegramMessageId ? { reply_parameters: { message_id: receipt.telegramMessageId, allow_sending_without_reply: true } } : {}),
       });
     },

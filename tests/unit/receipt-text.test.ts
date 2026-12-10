@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { detectReceiptDate, parseReceiptText } from "@/lib/parsing/receipt-text";
+import {
+  confusableAmounts,
+  detectReceiptDate,
+  normalizeOcrLine,
+  parseReceiptText,
+  receiptTextQuality,
+  reconcileTotal,
+} from "@/lib/parsing/receipt-text";
 
 const ALFAMART = `ALFAMART
 PT. SUMBER ALFARIA TRIJAYA, TBK
@@ -99,5 +106,112 @@ describe("detectReceiptDate", () => {
   });
   it("tanggal tidak valid -> null", () => {
     expect(detectReceiptDate("99/99/2026")).toBeNull();
+  });
+});
+
+describe("tahan salah baca OCR", () => {
+  it("membetulkan huruf di dalam nominal & label", () => {
+    expect(normalizeOcrLine("T0TAL :   43.0OO")).toBe("T0TAL : 43.000");
+    expect(normalizeOcrLine("TUNAI Rp 5O. 000")).toBe("TUNAI Rp50.000");
+    // Kode/alamat tidak diubah.
+    expect(normalizeOcrLine("Bon 1A2B3C Kasir : DEWI")).toBe("Bon 1A2B3C Kasir : DEWI");
+    expect(normalizeOcrLine("AQUA 600ML 1 3.500")).toBe("AQUA 600ML 1 3.500");
+  });
+
+  it("label salah baca tetap dikenali (T0TAL, KEMBAL1AN, TUNA1)", () => {
+    const r = parseReceiptText(`ALFAMART
+T0TAL BELANJA   20.000
+TUNA1           50.000
+KEMBAL1AN       30.000`);
+    expect(r.total).toBe(20_000);
+    expect(r.confidence).toBeGreaterThanOrEqual(0.9);
+    expect(r.alternatives).toEqual([]);
+  });
+
+  it("total salah baca dikalahkan subtotal-diskon & nominal debit", () => {
+    const r = parseReceiptText(`INDOMARET
+HARGA JUAL :   45.500
+DISKON :       -2.500
+TOTAL :        48.000
+DEBIT BCA :    43.OOO`);
+    expect(r.total).toBe(43_000);
+    expect(r.alternatives).toEqual([48_000]);
+    expect(r.confidence).toBeLessThan(0.9);
+  });
+
+  it("0 terbaca 6/8 dibetulkan dari dua sumber yang beda salah bacanya", () => {
+    const r = parseReceiptText(`ALFAMART
+Total Belanja   26,000
+TUNAI           50,600
+Kembalian       30,000`);
+    expect(r.total).toBe(20_000);
+  });
+
+  it("nominal turun ke baris berikutnya", () => {
+    const r = parseReceiptText("TOKO MAJU\nTOTAL :\n25.500\nTUNAI 30.000\nKEMBALI 4.500");
+    expect(r.total).toBe(25_500);
+    expect(r.confidence).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it("item tanpa harga satuan dipakai kalau jumlahnya cocok", () => {
+    const r = parseReceiptText(`INDOMARET
+ROTI TAWAR      1   16.500
+SUSU UHT 1L     2   37.000
+HARGA JUAL :        53.500
+TOTAL :             53.500`);
+    expect(r.items.map((i) => [i.name, i.qty, i.total])).toEqual([
+      ["ROTI TAWAR", 1, 16_500],
+      ["SUSU UHT 1L", 2, 37_000],
+    ]);
+  });
+
+  it("item lepas yang jumlahnya tidak cocok dibuang", () => {
+    const r = parseReceiptText("WARUNG\nJL. MAWAR NO 12\nMeja 7 1.000\nTOTAL 25.000");
+    expect(r.items).toEqual([]);
+  });
+
+  it("nama toko besar salah baca & sisa tepi foto", () => {
+    expect(parseReceiptText("INDOMARFT\nTOTAL 10.000").merchant).toBe("Indomaret");
+    expect(parseReceiptText("| Warung Bu Sri\nTOTAL 10.000").merchant).toBe("Warung Bu Sri");
+  });
+
+  it("nomor panjang (no. struk, NPWP) bukan nominal", () => {
+    const r = parseReceiptText("TOKO\nNo 202611260001\nSabun 12.000");
+    expect(r.total).toBe(12_000);
+  });
+
+  it("tahun salah baca 2826 -> 2026", () => {
+    expect(detectReceiptDate("26 Nov 2826 19:20")?.toISOString()).toBe("2026-11-26T12:20:00.000Z");
+  });
+});
+
+describe("cek silang total", () => {
+  const base = { labeled: null, subtotal: null, discount: null, tax: null, serviceCharge: null, paid: null, cash: null, change: null, itemsSum: null };
+  it("label + debit cocok → yakin", () => {
+    expect(reconcileTotal({ ...base, labeled: 43_000, paid: 43_000 })).toEqual({ total: 43_000, confidence: 0.95, alternatives: [] });
+  });
+  it("label sendirian → sedang", () => {
+    expect(reconcileTotal({ ...base, labeled: 43_000 })).toMatchObject({ total: 43_000, confidence: 0.7 });
+  });
+  it("subtotal + service + pajak resto", () => {
+    expect(reconcileTotal({ ...base, labeled: 99_330, subtotal: 86_000, serviceCharge: 4_300, tax: 9_030 }).confidence).toBe(0.95);
+  });
+  it("tanpa label: pakai nominal QRIS", () => {
+    expect(reconcileTotal({ ...base, paid: 15_000 })).toMatchObject({ total: 15_000, confidence: 0.6 });
+  });
+  it("confusableAmounts", () => {
+    expect(confusableAmounts(26_000, 20_600)).toBe(20_000);
+    expect(confusableAmounts(48_000, 43_000)).toBeNull();
+    expect(confusableAmounts(500, 800)).toBeNull();
+  });
+});
+
+describe("receiptTextQuality", () => {
+  it("teks struk rapi > teks sampah (foto miring)", () => {
+    const good = "INDOMARET\nTOTAL : 43.000\nDEBIT BCA : 43.000";
+    const junk = "S¥If3gEegergy |\na SEZXgs€n c |\n~~ OD - >» O° %";
+    expect(receiptTextQuality(good, parseReceiptText(good))).toBeGreaterThan(0.7);
+    expect(receiptTextQuality(junk, parseReceiptText(junk))).toBeLessThan(0.45);
+    expect(receiptTextQuality("", parseReceiptText(""))).toBe(0);
   });
 });

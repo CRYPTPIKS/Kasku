@@ -247,6 +247,41 @@ describe("foto struk lewat bot Telegram", () => {
     expect((await prisma.transaction.findUniqueOrThrow({ where: { id: r.transactionId! } })).status).toBe("confirmed");
   });
 
+  it("total salah baca → tombol 'Pakai Rp…' dari cek silang mengganti nominal draf", async () => {
+    setReceiptProvider(
+      new MockReceiptProvider(`INDOMARET
+HARGA JUAL :   45.500
+DISKON :       -2.500
+T0TAL :        48.000
+DEBIT BCA :    43.OOO`),
+    );
+    telegramFiles.set("salah-baca", fakeJpeg());
+    await processUpdate(bot, photoUpdate("salah-baca"));
+    const r = await prisma.receipt.findFirstOrThrow({ include: { transaction: true } });
+    // Subtotal - diskon & nominal debit sepakat 43.000, label TOTAL kalah.
+    expect(Number(r.transaction?.amount)).toBe(43_000);
+    expect(sentTexts().at(-1)).toContain("nominal lain");
+
+    const last = calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    const kb = (last.payload.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard.flat();
+    const alt = kb.find((b) => b.callback_data === `tx:amtv:${r.transactionId}:48000`);
+    expect(alt?.text).toContain("48.000");
+
+    await processUpdate(bot, {
+      update_id: updateId++,
+      callback_query: {
+        id: "cb-alt",
+        from: { id: OWNER_TG, is_bot: false, first_name: "Rafa" },
+        chat_instance: "x",
+        data: alt!.callback_data,
+        message: { message_id: 1, date: 0, chat: { id: OWNER_TG, type: "private", first_name: "Rafa" }, text: "…" },
+      },
+    } as Update);
+    const t = await prisma.transaction.findUniqueOrThrow({ where: { id: r.transactionId! } });
+    expect(Number(t.amount)).toBe(48_000);
+    expect(t.status).toBe("draft");
+  });
+
   it("foto yang sama dikirim lagi tidak membuat transaksi baru", async () => {
     const data = fakeJpeg("dobel");
     telegramFiles.set("a", data);

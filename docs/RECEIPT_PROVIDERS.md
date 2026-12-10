@@ -24,8 +24,10 @@ menjadi **draf** yang harus dikonfirmasi pengguna.
 - Batas waktu: `TESSERACT_INIT_TIMEOUT_MS` (default 120 detik) dan
   `TESSERACT_TIMEOUT_MS` per struk (default 90 detik).
 - **Olah foto dulu** (`src/server/receipts/preprocess.ts`, pakai sharp/libvips,
-  1 thread): ikut rotasi EXIF, abu-abu, bayangan diratakan (foto dibagi versi
-  buramnya), diperbesar ke lebar `RECEIPT_TARGET_WIDTH` (default 1600 px, maks
+  1 thread): ikut rotasi EXIF, abu-abu, dipotong ke kertas struk (latar
+  meja/jari bertekstur bikin teks sampah), bayangan diratakan (foto dibagi versi
+  buramnya), diluruskan kalau miring sedikit (cuma kalau separuh atas & bawah
+  sama miringnya; kertas melengkung dibiarkan), diperbesar ke lebar `RECEIPT_TARGET_WIDTH` (default 1600 px, maks
   3x), kontras diregangkan, sedikit dipertajam.
 - Mode baca `TESSERACT_PSM` (default `6` = satu blok, baris "TOTAL   43.000"
   tetap utuh). Kalau hasilnya sampah (foto miring 90°/terbalik), dicoba putar
@@ -33,8 +35,8 @@ menjadi **draf** yang harus dikonfirmasi pengguna.
   (`4`). Hasil terbaik dipilih dari skor teks + keyakinan OCR. Percobaan yang
   dilakukan tersimpan di `ReceiptExtraction.rawResponse.attempts`.
 - **Cek silang total** (`reconcileTotal` di `lib/parsing/receipt-text.ts`):
-  label TOTAL dibandingkan dengan nominal Debit/QRIS, tunai − kembalian, dan
-  subtotal − diskon (+ service/pajak). Salah baca 0↔6/8/9 dibetulkan kalau dua
+  label TOTAL dibandingkan dengan nominal Debit/QRIS (+ tunai kalau bayar
+  campur), tunai − kembalian, dan subtotal − diskon (+ service/pajak). Salah baca 0↔6/8/9 dibetulkan kalau dua
   sumber beda salah bacanya. Nominal yang tidak cocok muncul di bot sebagai
   tombol **Pakai Rp…** di draf.
 - Tips akurasi: foto tegak lurus, terang, struk memenuhi bingkai, tidak

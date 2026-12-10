@@ -54,10 +54,17 @@ const KNOWN_MERCHANTS: [RegExp, string][] = [
   [/ace\s*hardware/i, "ACE Hardware"],
   [/informa/i, "Informa"],
   [/uniqlo/i, "Uniqlo"],
+  [/rita\s*(pasaraya|supermall)|ritelindo/i, "Rita Pasaraya"],
+  [/rocket\s*chicken/i, "Rocket Chicken"],
+  [/gacoan/i, "Mie Gacoan"],
+  [/hokben|hoka\s*hoka\s*bento/i, "HokBen"],
+  [/richeese/i, "Richeese Factory"],
+  [/point\s*coffee/i, "Point Coffee"],
 ];
 
 const PAYMENT_METHODS: [RegExp, string][] = [
-  [/\bqris\b/i, "QRIS"],
+  // Q sering terbaca O/G/0 di struk thermal.
+  [/\b[qog0]ris\b/i, "QRIS"],
   [/\bgo-?pay\b/i, "GoPay"],
   [/\bovo\b/i, "OVO"],
   [/\bdana\b/i, "DANA"],
@@ -183,7 +190,10 @@ export function normalizeOcrLine(line: string): string {
 /** Label baris: huruf kecil + kata kunci yang salah baca dibetulkan. */
 function normalizeLabel(label: string): string {
   return label
-    .replace(/[:=]+\s*$/, "")
+    // Huruf berspasi khas struk: "T O T A L" -> "TOTAL".
+    .replace(/(?<![\p{L}\p{N}])(?:\p{L} ){2,}\p{L}(?![\p{L}\p{N}])/gu, (m) => m.replace(/ /g, ""))
+    // Sisa titik/tanda di depan nominal: "TL ·49.501", "TOTAL : -".
+    .replace(/[\s:=.·•*~\-_|]+$/u, "")
     .trim()
     .split(/\s+/)
     .map(fixLabelWord)
@@ -243,6 +253,11 @@ function detectMerchant(lines: Line[], raw: string): string | null {
     if (/^(jl\.?|jalan|telp|tel\.|npwp|no\.|ruko|kel\.|kec\.|kota|www\.|http)/i.test(t)) continue;
     const letters = (t.match(/\p{L}/gu) ?? []).length;
     const digits = (t.match(/\d/g) ?? []).length;
+    // Baris sampah OCR ("Ee A Gt Laiiiite") isinya kebanyakan potongan 1-2 huruf.
+    const words = t.split(/\s+/).filter((w) => /\p{L}/u.test(w));
+    const short = words.filter((w) => (w.match(/\p{L}/gu) ?? []).length <= 2).length;
+    const hasWord = words.some((w) => (w.match(/\p{L}/gu) ?? []).length >= 4);
+    if (!hasWord || short * 2 >= words.length) continue;
     if (letters >= 3 && digits <= letters / 2 && !/struk|receipt|invoice|nota|kasir|cashier/i.test(t)) {
       return t
         // Sisa garis tepi foto yang ikut terbaca: "| Warung", "© Toko".
@@ -330,7 +345,7 @@ function detectItems(lines: Line[]): ReceiptItem[] {
 
 /** Label baris pembayaran non-tunai (nominalnya biasanya = total). */
 const NON_CASH_PAYMENT =
-  /\b(debit|debet|kredit|credit|qris|go-?pay|ovo|dana|shopee\s*pay|link\s*aja|flazz|e-?money|brizzi|tapcash|edc|kartu|card|non\s*tunai)\b/;
+  /\b(debit|debet|kredit|credit|[qog0]ris|go-?pay|ovo|dana|shopee\s*pay|link\s*aja|flazz|e-?money|brizzi|tapcash|edc|kartu|card|non\s*tunai)\b/;
 
 /**
  * Item tanpa harga satuan ("ROTI TAWAR  1  16.500" atau "SABUN  12.000").
@@ -406,8 +421,17 @@ export function reconcileTotal(s: TotalSources): { total: number | null; confide
     if (value !== null && Number.isFinite(value) && value > 0) candidates.push({ value: Math.round(value * 100) / 100, source });
   };
   add(s.labeled, "label");
-  add(s.paid, "bayar");
-  if (s.cash !== null && s.change !== null && s.cash > s.change) add(s.cash - s.change, "tunai");
+  if (s.paid !== null && s.cash !== null && s.cash > (s.change ?? 0)) {
+    // Bayar sebagian QRIS/debit + sebagian tunai: totalnya dijumlah.
+    add(s.paid + s.cash - (s.change ?? 0), "bayar");
+    add(s.paid, "bayar");
+  } else {
+    add(s.paid, "bayar");
+    if (s.cash !== null && s.change !== null && s.cash > s.change) add(s.cash - s.change, "tunai");
+    // Tanpa baris kembalian: tunai bisa pas = total, tapi bisa juga uang yang
+    // diserahkan. Cuma dipakai sebagai pendukung, tidak pernah dipilih sendirian.
+    else if (s.cash !== null && s.change === null) add(s.cash, "tunai-pas");
+  }
   const disc = s.discount ?? 0;
   const extra = (s.serviceCharge ?? 0) + (s.tax ?? 0);
   for (const base of [s.subtotal, s.itemsSum]) {
@@ -434,18 +458,21 @@ export function reconcileTotal(s: TotalSources): { total: number | null; confide
   const support = (g: { sources: Set<string> }) => g.sources.size;
   const labeled = s.labeled !== null ? groups.find((g) => g.sources.has("label")) : undefined;
   const ranked = [...groups].sort((a, b) => support(b) - support(a));
-  const others = (chosen: { value: number; sources: Set<string> }) =>
+  // Pilihan lain untuk tombol: cuma nominal yang benar-benar tertulis sebagai
+  // total/pembayaran (hasil hitungan sering keliru, mis. HARGA JUAL = DPP).
+  const others = (chosen: { value: number; sources: Set<string> }, onlyLabel = false) =>
     ranked
-      .filter((g) => g !== chosen)
-      // Hasil hitungan cuma jadi pilihan kalau total terpilih belum didukung sumber lain.
-      .filter((g) => g.sources.has("label") || g.sources.has("bayar") || g.sources.has("tunai") || support(chosen) < 2)
+      .filter((g) => g !== chosen && (g.sources.has("label") || (!onlyLabel && (g.sources.has("bayar") || g.sources.has("tunai")))))
+      // Nominal yang beda jauh (mis. 493.501 vs 49.501) jelas salah baca, bukan pilihan.
+      .filter((g) => g.value >= chosen.value / 3 && g.value <= chosen.value * 3)
       .map((g) => g.value)
       .slice(0, 3);
 
-  const pick = (g: { value: number; sources: Set<string> }, confidence: number) => ({ total: g.value, confidence, alternatives: others(g) });
-  if (labeled && support(labeled) >= 2) return pick(labeled, 0.95);
+  const pick = (g: { value: number; sources: Set<string> }, confidence: number, alternatives = others(g)) => ({ total: g.value, confidence, alternatives });
+  // Label & sumber lain sepakat → yakin, tanpa tombol pilihan.
+  if (labeled && support(labeled) >= 2) return pick(labeled, 0.95, []);
   const best = ranked[0];
-  if (best && support(best) >= 2) return pick(best, 0.85);
+  if (best && support(best) >= 2) return pick(best, 0.85, others(best, true));
   if (labeled) return pick(labeled, 0.7);
   const paidGroup = groups.find((g) => g.sources.has("bayar"));
   if (paidGroup) return pick(paidGroup, 0.6);
@@ -465,6 +492,8 @@ export function parseReceiptText(raw: string): ReceiptData {
       /total\s*(bayar|belanja|pembayaran|tagihan|harga|akhir)/,
       /jumlah\s*(bayar|tagihan|pembayaran)/,
       /^total\b|\btotal$/,
+      // Singkatan di struk resto/kasir lama: "TL", "TTL".
+      /^(tl|ttl)$/,
       /\btotal\b/,
       /\bjumlah\b/,
     ],
@@ -482,7 +511,7 @@ export function parseReceiptText(raw: string): ReceiptData {
   const cleanSubtotal = subtotal !== null && subtotal > 0 ? subtotal : null;
 
   // Sumber lain untuk cek silang total.
-  const paid = findLabeled(lines, [NON_CASH_PAYMENT], /kembali|change|dpp|ppn|no\.?|nomor|ref|approval|appr|batch|trace|tid|mid/);
+  const paid = findLabeled(lines, [NON_CASH_PAYMENT], /kembali|change|dpp|ppn|\bno\b|nomor|\bref|approval|\bappr|batch|trace|\btid\b|\bmid\b/);
   const cash = findLabeled(lines, [/\btunai\b|\bcash\b|\bdibayar\b|\bbayar\b/], /total|kembali|change|non/);
   const change = findLabeled(lines, [/kembali|change/]);
   let items = detectItems(lines);

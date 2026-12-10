@@ -143,9 +143,10 @@ export class TesseractReceiptProvider implements ReceiptExtractionProvider {
     // Belum meyakinkan: coba foto diputar (HP sering simpan foto miring tanpa EXIF)
     // lalu mode baca per kolom. Berhenti begitu ada yang bagus / waktu habis.
     const fallbacks: [string, Rotation | "terbaik", string][] = [
+      ["kolom", 0, "4"],
       ["putar-90", 90, PSM],
       ["putar-270", 270, PSM],
-      ["kolom", "terbaik", "4"],
+      ["putar-kolom", "terbaik", "4"],
       ["putar-180", 180, PSM],
     ];
     for (const [variant, rotate, psm] of fallbacks) {
@@ -153,8 +154,10 @@ export class TesseractReceiptProvider implements ReceiptExtractionProvider {
       // Total sudah lolos cek silang → cukup.
       if (current && current.parsed.total !== null && current.parsed.confidence >= 0.85) break;
       if (Date.now() - started > RECOGNIZE_TIMEOUT_MS) break;
-      // Teks sudah wajar (bukan sampah) → tidak perlu putar, cukup coba mode kolom.
-      if (typeof rotate === "number" && rotate && current && current.score >= GARBAGE_SCORE) continue;
+      // Teks sudah wajar (bukan sampah) → tidak perlu putar.
+      const rotating = rotate === "terbaik" ? (current?.rotate ?? 0) !== 0 : rotate !== 0;
+      if (rotating && current && current.score >= GARBAGE_SCORE) continue;
+      if (rotate === "terbaik" && !current?.rotate) continue;
       await tryVariant(variant, rotate === "terbaik" ? (current?.rotate ?? 0) : rotate, psm);
     }
 

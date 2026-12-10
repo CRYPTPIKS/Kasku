@@ -215,3 +215,57 @@ describe("receiptTextQuality", () => {
     expect(receiptTextQuality("", parseReceiptText(""))).toBe(0);
   });
 });
+
+describe("pola struk asli (dari foto HP)", () => {
+  it("bayar sebagian QRIS + sebagian tunai, Q terbaca O", () => {
+    const r = parseReceiptText(`ALFAMART CABANG CONTOH
+Total Item 4            37,500
+Total Disc.                800
+Total Belanja           36,700
+ORIS CPM BCA            33,800
+Tunai                    2, 900
+Kerbalian                    0`);
+    expect(r.total).toBe(36_700);
+    expect(r.paymentMethod).toBe("QRIS");
+    expect(r.confidence).toBe(0.95);
+    expect(r.alternatives).toEqual([]);
+  });
+
+  it("huruf berspasi 'T O T A L' & QRIS terbaca GRIS", () => {
+    const r = parseReceiptText(`TOKO SWALAYAN CONTOH
+WALLS ICE CORNETTO      37.500
+T O T A L               53.500
+GRIS BCA <100 5545^     53.500
+KEMBALI                      0`);
+    expect(r.total).toBe(53_500);
+    expect(r.confidence).toBe(0.95);
+  });
+
+  it("singkatan TL dengan titik di depan nominal (kasir resto)", () => {
+    const r = parseReceiptText(`RESTO AYAM CONTOH
+SUBTOTAL          ·45,001
+TAX                ·4,500
+TL               · 49,501
+CASH              ·49,501`);
+    expect(r.total).toBe(49_501);
+    expect(r.confidence).toBe(0.95);
+  });
+
+  it("label TOTAL salah baca jauh → ikut subtotal+pajak & tunai pas, tanpa tombol aneh", () => {
+    const r = parseReceiptText(`RESTO AYAM CONTOH
+SUBTOTAL           45,001
+TAX                 4,500
+TL                493,501
+CASH               49,501`);
+    expect(r.total).toBe(49_501);
+    expect(r.alternatives).toEqual([]);
+  });
+
+  it("tunai tanpa kembalian tidak dipilih sendirian", () => {
+    expect(parseReceiptText("TOKO\nSabun 12.000\nTunai 50.000").total).toBe(12_000);
+  });
+
+  it("baris sampah OCR tidak jadi nama toko", () => {
+    expect(parseReceiptText("Ee A Gt Laiiiite.\nWarung Bu Sri\nTOTAL 10.000").merchant).toBe("Warung Bu Sri");
+  });
+});
